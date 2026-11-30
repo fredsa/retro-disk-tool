@@ -21,32 +21,32 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  rdt -v | --version")
 	fmt.Fprintln(w, "  rdt -h | --help")
-	fmt.Fprintln(w, "  rdt ls [-l] [-r] <file> [<dir>]")
-	fmt.Fprintln(w, "  rdt <file> [<dir>]                (same as rdt ls -l -r)")
-	fmt.Fprintln(w, "  rdt dump <file>")
-	fmt.Fprintln(w, "  rdt boot [-d] <file>")
-	fmt.Fprintln(w, "  rdt cat <file> <path>")
 	fmt.Fprintln(w, "  rdt terminal")
+	fmt.Fprintln(w, "  rdt <file> [<dir>]                (same as rdt <file> ls -l -r [<dir>])")
+	fmt.Fprintln(w, "  rdt <file> ls [-l] [-r] [<dir>]")
+	fmt.Fprintln(w, "  rdt <file> dump")
+	fmt.Fprintln(w, "  rdt <file> boot [-d]")
+	fmt.Fprintln(w, "  rdt <file> cat <path>")
 }
 
 func printLsHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  rdt ls [-l] [-r] <file> [<dir>]")
+	fmt.Fprintln(w, "  rdt <file> ls [-l] [-r] [<dir>]")
 }
 
 func printDumpHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  rdt dump <file>")
+	fmt.Fprintln(w, "  rdt <file> dump")
 }
 
 func printBootHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  rdt boot [-d] <file>")
+	fmt.Fprintln(w, "  rdt <file> boot [-d]")
 }
 
 func printCatHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  rdt cat <file> <path>")
+	fmt.Fprintln(w, "  rdt <file> cat <path>")
 }
 
 func formatWithCommas[T int | int64 | uint | uint32 | uint64](n T) string {
@@ -151,7 +151,7 @@ func listRecursive(dl disk.DirLister, dir string, entries []disk.Entry, depth in
 	return out, nil
 }
 
-func runLs(args []string, stdout, stderr io.Writer) int {
+func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	lsFlags := flag.NewFlagSet("ls", flag.ContinueOnError)
 	lsFlags.SetOutput(stderr)
 	lsFlags.Usage = func() {
@@ -162,12 +162,11 @@ func runLs(args []string, stdout, stderr io.Writer) int {
 	if err := lsFlags.Parse(args); err != nil {
 		return 1
 	}
-	if lsFlags.NArg() < 1 || lsFlags.NArg() > 2 {
+	if lsFlags.NArg() > 1 {
 		printLsHelp(stderr)
 		return 1
 	}
 
-	diskPath := lsFlags.Arg(0)
 	f, err := os.Open(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
@@ -187,7 +186,7 @@ func runLs(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	dirPath := strings.Trim(lsFlags.Arg(1), `/\`)
+	dirPath := strings.Trim(lsFlags.Arg(0), `/\`)
 	var entries []disk.Entry
 	if dirPath == "" {
 		entries, err = reader.List()
@@ -384,7 +383,7 @@ func runLs(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runDump(args []string, stdout, stderr io.Writer) int {
+func runDump(diskPath string, args []string, stdout, stderr io.Writer) int {
 	dumpFlags := flag.NewFlagSet("dump", flag.ContinueOnError)
 	dumpFlags.SetOutput(stderr)
 	dumpFlags.Usage = func() {
@@ -393,12 +392,11 @@ func runDump(args []string, stdout, stderr io.Writer) int {
 	if err := dumpFlags.Parse(args); err != nil {
 		return 1
 	}
-	if dumpFlags.NArg() != 1 {
+	if dumpFlags.NArg() != 0 {
 		printDumpHelp(stderr)
 		return 1
 	}
 
-	diskPath := dumpFlags.Arg(0)
 	f, err := os.Open(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening file %q: %v\n", diskPath, err)
@@ -426,7 +424,7 @@ func runDump(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runBoot(args []string, stdout, stderr io.Writer) int {
+func runBoot(diskPath string, args []string, stdout, stderr io.Writer) int {
 	bootFlags := flag.NewFlagSet("boot", flag.ContinueOnError)
 	bootFlags.SetOutput(stderr)
 	bootFlags.Usage = func() {
@@ -436,12 +434,11 @@ func runBoot(args []string, stdout, stderr io.Writer) int {
 	if err := bootFlags.Parse(args); err != nil {
 		return 1
 	}
-	if bootFlags.NArg() != 1 {
+	if bootFlags.NArg() != 0 {
 		printBootHelp(stderr)
 		return 1
 	}
 
-	diskPath := bootFlags.Arg(0)
 	f, err := os.Open(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening file %q: %v\n", diskPath, err)
@@ -476,7 +473,7 @@ func runBoot(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runCat(args []string, stdout, stderr io.Writer) int {
+func runCat(diskPath string, args []string, stdout, stderr io.Writer) int {
 	catFlags := flag.NewFlagSet("cat", flag.ContinueOnError)
 	catFlags.SetOutput(stderr)
 	catFlags.Usage = func() {
@@ -485,13 +482,12 @@ func runCat(args []string, stdout, stderr io.Writer) int {
 	if err := catFlags.Parse(args); err != nil {
 		return 1
 	}
-	if catFlags.NArg() != 2 {
+	if catFlags.NArg() != 1 {
 		printCatHelp(stderr)
 		return 1
 	}
 
-	diskPath := catFlags.Arg(0)
-	filePath := catFlags.Arg(1)
+	filePath := catFlags.Arg(0)
 
 	f, err := os.Open(diskPath)
 	if err != nil {
@@ -539,24 +535,37 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "-h", "--help":
 		printHelp(stdout)
 		return 0
-	case "ls":
-		return runLs(args[1:], stdout, stderr)
-	case "dump":
-		return runDump(args[1:], stdout, stderr)
-	case "boot":
-		return runBoot(args[1:], stdout, stderr)
-	case "cat":
-		return runCat(args[1:], stdout, stderr)
 	case "terminal":
 		terminal.Print(stdout, terminal.Detect(stdout))
 		return 0
+	}
+
+	if strings.HasPrefix(args[0], "-") {
+		fmt.Fprintf(stderr, "Unknown option: %s\n\n", args[0])
+		printHelp(stderr)
+		return 1
+	}
+
+	diskPath := args[0]
+	rest := args[1:]
+	if len(rest) == 0 {
+		return runLs(diskPath, []string{"-l", "-r"}, stdout, stderr)
+	}
+
+	switch rest[0] {
+	case "ls":
+		return runLs(diskPath, rest[1:], stdout, stderr)
+	case "dump":
+		return runDump(diskPath, rest[1:], stdout, stderr)
+	case "boot":
+		return runBoot(diskPath, rest[1:], stdout, stderr)
+	case "cat":
+		return runCat(diskPath, rest[1:], stdout, stderr)
 	default:
-		// A disk image without a command lists it: rdt <file> [<dir>]
-		// is the same as rdt ls -l -r <file> [<dir>].
-		if fi, err := os.Stat(args[0]); err == nil && !fi.IsDir() {
-			return runLs(append([]string{"-l", "-r"}, args...), stdout, stderr)
+		if len(rest) == 1 && !strings.HasPrefix(rest[0], "-") {
+			return runLs(diskPath, []string{"-l", "-r", rest[0]}, stdout, stderr)
 		}
-		fmt.Fprintf(stderr, "Unknown option or command: %s\n\n", args[0])
+		fmt.Fprintf(stderr, "Unknown command: %s\n\n", rest[0])
 		printHelp(stderr)
 		return 1
 	}

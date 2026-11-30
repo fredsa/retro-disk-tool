@@ -12,13 +12,30 @@ import (
 
 const (
 	Normal  = "\x1b[0m"
+	Bold    = "\x1b[1m"
+	Dim     = "\x1b[2m"
 	Inverse = "\x1b[7m"
 	// Flashing is rendered as inverse yellow because the blink (\x1b[5m) and
 	// underline (\x1b[4m) attributes are ignored by Windows cmd, PowerShell
 	// and Git Bash. Bright yellow (93) is used because Windows PowerShell's
 	// default scheme remaps plain yellow (33) to its default text color.
 	Flashing = "\x1b[7;93m"
+
+	BoldCyan   = "\x1b[1;36m"
+	BoldBlue   = "\x1b[1;34m"
+	BoldYellow = "\x1b[1;33m"
+	BoldRed    = "\x1b[1;31m"
+	DimRed     = "\x1b[2;31m"
+	Green      = "\x1b[32m"
 )
+
+// Colorize wraps s in the given ANSI escape sequence when enabled is true.
+func Colorize(enabled bool, code, s string) string {
+	if !enabled || s == "" {
+		return s
+	}
+	return code + s + Normal
+}
 
 // Info describes what can be determined about the terminal attached to a writer.
 type Info struct {

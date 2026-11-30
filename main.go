@@ -92,7 +92,8 @@ func printFormat(w io.Writer, f *util.FormatInfo) {
 	if f == nil {
 		return
 	}
-	fmt.Fprintf(w, "Format:\n")
+	useColor := terminal.Detect(w).ANSI
+	fmt.Fprintf(w, "%s\n", terminal.Colorize(useColor, terminal.BoldCyan, "Format:"))
 	fmt.Fprintf(w, "  Platform:   %s\n", f.Platform)
 	fmt.Fprintf(w, "  Image:      %s\n", f.Image)
 	if f.Filesystem != "" {
@@ -209,11 +210,12 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	useColor := terminal.Detect(stdout).ANSI
 	printFormat(stdout, reader.Format())
 
 	header := reader.Header()
 	if header != nil && (header.Name != "" || header.ID != "" || header.DOSType != "") {
-		fmt.Fprintf(stdout, "Label:\n")
+		fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldCyan, "Label:"))
 		nameStr := formatLabel(header.Name)
 		if header.ID != "" || header.DOSType != "" {
 			if header.Name == "" {
@@ -230,9 +232,9 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	seenWarnings := make(map[string]bool)
 
 	if dirPath == "" {
-		fmt.Fprintf(stdout, "Contents:\n")
+		fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldCyan, "Contents:"))
 	} else {
-		fmt.Fprintf(stdout, "Contents of %s/:\n", formatLabel(dirPath))
+		fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldCyan, fmt.Sprintf("Contents of %s/:", formatLabel(dirPath))))
 	}
 
 	// Show an extra "Native" column when any entry has a platform specific
@@ -253,19 +255,18 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 			hasNative = true
 		}
 	}
-	useANSI := false
-	if *longFlag && hasNative {
-		useANSI = terminal.Detect(stdout).ANSI
-	}
+	useANSI := *longFlag && hasNative && useColor
 	if *longFlag {
+		var hdr string
 		if hasNative {
 			if nameWidth < len("Name") {
 				nameWidth = len("Name")
 			}
-			fmt.Fprintf(stdout, "  %-4s %-19s %8s %-*s %s\n", "Type", "Modified", "Size", nameWidth, "Name", "Native")
+			hdr = fmt.Sprintf("  %-4s %-19s %8s %-*s %s", "Type", "Modified", "Size", nameWidth, "Name", "Native")
 		} else {
-			fmt.Fprintf(stdout, "  %-4s %-19s %8s %s\n", "Type", "Modified", "Size", "Name")
+			hdr = fmt.Sprintf("  %-4s %-19s %8s %s", "Type", "Modified", "Size", "Name")
 		}
+		fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.Dim, hdr))
 	}
 
 	for i, entry := range entries {
@@ -278,6 +279,14 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 				}
 			}
 		}
+		nameColor := ""
+		if entry.Deleted {
+			nameColor = terminal.DimRed
+		} else if entry.Corrupt {
+			nameColor = terminal.BoldRed
+		} else if entry.IsDir {
+			nameColor = terminal.BoldBlue
+		}
 		if *longFlag {
 			typeIndicator := "-"
 			if entry.Deleted {
@@ -288,6 +297,14 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 				typeIndicator = "d"
 			}
 			displayName := displayNames[i]
+			coloredName := displayName
+			if nameColor != "" {
+				coloredName = terminal.Colorize(useColor, nameColor, displayName)
+			}
+			typeCol := fmt.Sprintf("%-4s", typeIndicator)
+			if nameColor != "" {
+				typeCol = terminal.Colorize(useColor, nameColor, typeCol)
+			}
 			timeStr := "                   "
 			if entry.ModTime != nil {
 				timeStr = entry.ModTime.Format("2006-01-02 15:04:05")
@@ -295,21 +312,27 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 					timeStr = entry.ModTime.Format("2006-01-02         ")
 				}
 			}
+			timeCol := terminal.Colorize(useColor, terminal.Dim, timeStr)
+			sizeCol := terminal.Colorize(useColor, terminal.Green, fmt.Sprintf("%8d", entry.Size))
 			if hasNative {
 				pad := strings.Repeat(" ", nameWidth-utf8.RuneCountInString(displayName))
 				native := terminal.Render(entry.Native, useANSI)
 				if len(entry.Native) == 0 {
 					native = entry.Name
 				}
-				fmt.Fprintf(stdout, "  %-4s %s %8d %s%s %s\n", typeIndicator, timeStr, entry.Size, displayName, pad, native)
+				fmt.Fprintf(stdout, "  %s %s %s %s%s %s\n", typeCol, timeCol, sizeCol, coloredName, pad, native)
 			} else {
-				fmt.Fprintf(stdout, "  %-4s %s %8d %s\n", typeIndicator, timeStr, entry.Size, displayName)
+				fmt.Fprintf(stdout, "  %s %s %s %s\n", typeCol, timeCol, sizeCol, coloredName)
 			}
 		} else {
+			fname := formatFilename(entry.Name)
+			if nameColor != "" {
+				fname = terminal.Colorize(useColor, nameColor, fname)
+			}
 			if entry.Deleted {
-				fmt.Fprintf(stdout, "  %s (deleted)\n", formatFilename(entry.Name))
+				fmt.Fprintf(stdout, "  %s %s\n", fname, terminal.Colorize(useColor, terminal.DimRed, "(deleted)"))
 			} else {
-				fmt.Fprintf(stdout, "  %s\n", formatFilename(entry.Name))
+				fmt.Fprintf(stdout, "  %s\n", fname)
 			}
 		}
 	}
@@ -324,9 +347,9 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	if *longFlag && hasCorrupt {
 		fmt.Fprintln(stdout)
 		if len(corruptWarnings) > 0 {
-			fmt.Fprintf(stdout, "Warning: broken directory on disk (%s)\n", strings.Join(corruptWarnings, "; "))
+			fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldYellow, fmt.Sprintf("Warning: broken directory on disk (%s)", strings.Join(corruptWarnings, "; "))))
 		} else {
-			fmt.Fprintf(stdout, "Warning: broken directory on disk (corrupted directory entries)\n")
+			fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldYellow, "Warning: broken directory on disk (corrupted directory entries)"))
 		}
 	}
 
@@ -334,7 +357,7 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 		if warnings := wr.Warnings(); len(warnings) > 0 {
 			fmt.Fprintln(stdout)
 			for _, w := range warnings {
-				fmt.Fprintf(stdout, "Warning: %s\n", w)
+				fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldYellow, "Warning: "+w))
 			}
 		}
 	}
@@ -359,13 +382,13 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 		fmtStr := fmt.Sprintf("  %%-12s %%%ds (%%s bytes)\n", descWidth)
 
 		fmt.Fprintln(stdout)
-		fmt.Fprintf(stdout, "Capacity:\n")
+		fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldCyan, "Capacity:"))
 		fmt.Fprintf(stdout, fmtStr, "Formatted:", usage.FormattedDesc, formatWithCommas(usage.FormattedCapacity))
 		if usage.UnformattedDesc != "" {
 			fmt.Fprintf(stdout, fmtStr, "Unformatted:", usage.UnformattedDesc, formatWithCommas(usage.UnformattedCapacity))
 		}
 		fmt.Fprintln(stdout)
-		fmt.Fprintf(stdout, "Usage:\n")
+		fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldCyan, "Usage:"))
 		if usage.BAMSectors > 0 {
 			bamPct := (float64(usage.BAMSectors) / float64(usage.TotalSectors)) * 100.0
 			fmt.Fprintf(stdout, "  BAM:    %5.1f%% %6s sectors (%s bytes)\n",

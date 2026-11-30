@@ -17,6 +17,23 @@ type CRTChip struct {
 	DataOffset int
 }
 
+const (
+	cartTypeEasyFlash = 32
+	easyFSEntrySize   = 24
+	easyFSMaxEntries  = 256
+	easyFSFlagHidden  = 0x80
+)
+
+// EasyFSEntry represents one file entry in an EasyFlash EasyFS directory
+// (stored in Bank 0 at $A000, 24 bytes per entry).
+type EasyFSEntry struct {
+	Name   string
+	Flags  byte
+	Bank   byte
+	Offset uint16
+	Size   uint32
+}
+
 type CRTFile struct {
 	filename      string
 	headerSize    uint32
@@ -26,8 +43,92 @@ type CRTFile struct {
 	game          byte
 	cartridgeName string
 	chips         []CRTChip
+	easyFS        []EasyFSEntry
 	totalSize     int64
 	data          []byte
+}
+
+func decodeEasyFSName(raw []byte) (string, bool) {
+	end := len(raw)
+	for end > 0 && raw[end-1] == 0x00 {
+		end--
+	}
+	for end > 0 && raw[end-1] == ' ' {
+		end--
+	}
+	if end == 0 {
+		return "", false
+	}
+	var b strings.Builder
+	b.Grow(end)
+	for _, ch := range raw[:end] {
+		switch {
+		case ch >= 'A' && ch <= 'Z':
+			b.WriteByte(ch + ('a' - 'A'))
+		case ch >= 'a' && ch <= 'z':
+			b.WriteByte(ch - ('a' - 'A'))
+		case ch >= 0xC1 && ch <= 0xDA:
+			b.WriteByte(ch - 0xC1 + 'A')
+		case ch >= 0x20 && ch <= 0x7E:
+			b.WriteByte(ch)
+		default:
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
+// parseEasyFS detects and parses an EasyFS directory in Bank 0 $A000 of an
+// EasyFlash (hardware type 32) cartridge.
+func parseEasyFS(cartType uint16, chips []CRTChip, data []byte) []EasyFSEntry {
+	if cartType != cartTypeEasyFlash {
+		return nil
+	}
+	var dir []byte
+	for _, ch := range chips {
+		if ch.Bank == 0 && ch.LoadAddr == 0xA000 && ch.RomSize >= easyFSMaxEntries*easyFSEntrySize {
+			if ch.DataOffset+int(ch.RomSize) <= len(data) {
+				dir = data[ch.DataOffset : ch.DataOffset+int(ch.RomSize)]
+				break
+			}
+		}
+	}
+	if dir == nil {
+		return nil
+	}
+
+	var entries []EasyFSEntry
+	terminated := false
+	for i := 0; i < easyFSMaxEntries; i++ {
+		ent := dir[i*easyFSEntrySize : (i+1)*easyFSEntrySize]
+		flags := ent[16]
+		if flags == 0xFF {
+			terminated = true
+			break
+		}
+		if flags == 0x00 || ent[17] >= 64 || ent[18] != 0x00 {
+			return nil
+		}
+		size := uint32(ent[21]) | uint32(ent[22])<<8 | uint32(ent[23])<<16
+		if size > 1024*1024 {
+			return nil
+		}
+		name, ok := decodeEasyFSName(ent[:16])
+		if !ok {
+			return nil
+		}
+		entries = append(entries, EasyFSEntry{
+			Name:   name,
+			Flags:  flags,
+			Bank:   ent[17],
+			Offset: binary.LittleEndian.Uint16(ent[19:21]),
+			Size:   size,
+		})
+	}
+	if !terminated || len(entries) == 0 {
+		return nil
+	}
+	return entries
 }
 
 func OpenCRT(filename string, r io.ReaderAt, size int64) (*CRTFile, error) {
@@ -97,12 +198,28 @@ func OpenCRT(filename string, r io.ReaderAt, size int64) (*CRTFile, error) {
 		game:          game,
 		cartridgeName: cartName,
 		chips:         chips,
+		easyFS:        parseEasyFS(cartType, chips, data),
 		totalSize:     size,
 		data:          data,
 	}, nil
 }
 
 func (c *CRTFile) List() ([]diskEntryCompat, error) {
+	if len(c.easyFS) > 0 {
+		var entries []diskEntryCompat
+		for _, e := range c.easyFS {
+			if e.Flags&easyFSFlagHidden != 0 {
+				continue
+			}
+			entries = append(entries, diskEntryCompat{
+				Name:    e.Name,
+				IsDir:   false,
+				Size:    e.Size,
+				ModTime: nil,
+			})
+		}
+		return entries, nil
+	}
 	name := c.cartridgeName
 	if name == "" {
 		name = filepath.Base(c.filename)
@@ -152,6 +269,17 @@ func (c *CRTFile) Dump(w io.Writer) error {
 	fmt.Fprintf(w, "  Header Version: %s, Header Size: %d bytes\n", c.version, c.headerSize)
 	fmt.Fprintf(w, "  Cartridge Hardware Type ID: %d (0x%04X)\n", c.cartridgeType, c.cartridgeType)
 	fmt.Fprintf(w, "  EXROM line: %d, GAME line: %d\n", c.exrom, c.game)
+	if len(c.easyFS) > 0 {
+		fmt.Fprintf(w, "  EasyFS Directory (%d entries):\n", len(c.easyFS))
+		for i, e := range c.easyFS {
+			hidden := ""
+			if e.Flags&easyFSFlagHidden != 0 {
+				hidden = " [hidden]"
+			}
+			fmt.Fprintf(w, "    #%d: %-16s %6d bytes  Bank %2d  Offset 0x%04X  Flags 0x%02X%s\n",
+				i+1, e.Name, e.Size, e.Bank, e.Offset, e.Flags, hidden)
+		}
+	}
 	fmt.Fprintf(w, "  CHIP Packets (%d):\n", len(c.chips))
 	for i, ch := range c.chips {
 		fmt.Fprintf(w, "    #%d: Bank %d, Load Address: 0x%04X, Size: %d bytes (Type: %d)\n",
@@ -162,9 +290,13 @@ func (c *CRTFile) Dump(w io.Writer) error {
 
 // Format describes the CRT cartridge image format.
 func (c *CRTFile) Format() *util.FormatInfo {
+	fs := ""
+	if len(c.easyFS) > 0 {
+		fs = "EasyFS"
+	}
 	return &util.FormatInfo{
-		Platform: "Commodore 64",
-		Image: fmt.Sprintf("CRT (cartridge image, version %s, hardware type %d, %d CHIP packets)",
-			c.version, c.cartridgeType, len(c.chips)),
+		Platform:   "Commodore 64",
+		Image:      fmt.Sprintf("CRT (cartridge image, version %s, hardware type %d, %d CHIP packets)", c.version, c.cartridgeType, len(c.chips)),
+		Filesystem: fs,
 	}
 }

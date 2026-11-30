@@ -70,13 +70,13 @@ func TestCRT(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List failed: %v", err)
 	}
-	if len(entries) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(entries))
+	if len(entries) != 35 {
+		t.Fatalf("expected 35 entries, got %d", len(entries))
 	}
-	if entries[0].Name != "ndefpack 1.0.1" {
-		t.Errorf("entry name = %q, want ndefpack 1.0.1", entries[0].Name)
+	if entries[0].Name != "C64 Diag 586220" {
+		t.Errorf("entry[0] name = %q, want %q", entries[0].Name, "C64 Diag 586220")
 	}
-	if entries[0].Size != 622592 {
-		t.Errorf("entry size = %d, want 622592", entries[0].Size)
+	if entries[0].Size != 8192 {
+		t.Errorf("entry[0] size = %d, want 8192", entries[0].Size)
 	}
 }

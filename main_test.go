@@ -396,8 +396,9 @@ func TestRunCRT(t *testing.T) {
 		wantContain []string
 	}{
 		{[]string{path, "ls", "-l"}, []string{"Format:\n  Platform:   Commodore 64\n", "CRT (cartridge image, version 1.0, hardware type 32, 76 CHIP packets)",
-			"Contents:\n  Type     Size Modified            Name\n", "  -      622592", "\"ndefpack 1.0.1\""}},
-		{[]string{path, "dump"}, []string{"Commodore 64 Cartridge (CRT) Dump", "ndefpack 1.0.1", "CHIP Packets (76)"}},
+			"  Filesystem: EasyFS\n", "Contents:\n  Type     Size Modified            Name\n",
+			"  -        8192                     \"C64 Diag 586220\"", "  -       11633                     \"D: Paradise Lost\""}},
+		{[]string{path, "dump"}, []string{"Commodore 64 Cartridge (CRT) Dump", "ndefpack 1.0.1", "EasyFS Directory (35 entries)", "CHIP Packets (76)"}},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(tc.args, &stdout, &stderr); code != 0 {

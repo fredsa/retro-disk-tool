@@ -106,8 +106,8 @@ func TestRunLsIMG(t *testing.T) {
 	}
 	for _, w := range []string{
 		"Label:\n  FLOPPY\n",
-		"  -    2026-11-07 15:29:06        6 README.TXT\n",
-		"  d    2026-11-07 15:30:38        0 DIR1/\n",
+		"  -    2026-11-07 15:29:06        6 \"README.TXT\"\n",
+		"  d    2026-11-07 15:30:38        0 \"DIR1/\"\n",
 		"Formatted:   1440 KiB (1,474,560 bytes)",
 		"Unformatted:     2 MB (2,000,000 bytes)",
 		"In-use:   1.9%     56 sectors",
@@ -129,14 +129,14 @@ func TestRunLsSubdir(t *testing.T) {
 	if code := run([]string{"images/ibm/720kb.img", "ls", "-l", "DIR1"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run(ls -l 720kb.img DIR1) = %d (stderr: %s)", code, stderr.String())
 	}
-	want := "Contents of DIR1/:\n  Type Modified                Size Name\n  -    2026-11-07 15:35:50       13 FOO.TXT\n"
+	want := "Contents of DIR1/:\n  Type Modified                Size Name\n  -    2026-11-07 15:35:50       13 \"FOO.TXT\"\n"
 	if !strings.Contains(stdout.String(), want) {
 		t.Errorf("stdout missing %q; got:\n%s", want, stdout.String())
 	}
 
 	stdout.Reset()
 	if code := run([]string{"images/ibm/720kb.img", "ls", "/.fseventsd/"}, &stdout, &stderr); code != 0 ||
-		!strings.Contains(stdout.String(), "Contents of .fseventsd/:\n  fseventsd-uuid\n") {
+		!strings.Contains(stdout.String(), "Contents of .fseventsd/:\n  \"fseventsd-uuid\"\n") {
 		t.Errorf("ls 720kb.img /.fseventsd/ = code %d; got:\n%s", code, stdout.String())
 	}
 
@@ -154,12 +154,12 @@ func TestRunLsRecursive(t *testing.T) {
 		t.Fatalf("run(ls -l -r 720kb.img) = %d (stderr: %s)", code, stderr.String())
 	}
 	want := "Contents:\n  Type Modified                Size Name\n" +
-		"  d    2026-11-07 15:35:28        0 .fseventsd/\n" +
-		"  -    2026-11-07 15:35:28       36 .fseventsd/fseventsd-uuid\n" +
-		"  -    2026-11-07 15:35:34       12 HELLO.TXT\n" +
-		"  d    2026-11-07 15:35:42        0 DIR1/\n" +
-		"  -    2026-11-07 15:35:50       13 DIR1/FOO.TXT\n" +
-		"  d    2026-11-07 15:35:44        0 DIR2/\n"
+		"  d    2026-11-07 15:35:28        0 \".fseventsd/\"\n" +
+		"  -    2026-11-07 15:35:28       36 \".fseventsd/fseventsd-uuid\"\n" +
+		"  -    2026-11-07 15:35:34       12 \"HELLO.TXT\"\n" +
+		"  d    2026-11-07 15:35:42        0 \"DIR1/\"\n" +
+		"  -    2026-11-07 15:35:50       13 \"DIR1/FOO.TXT\"\n" +
+		"  d    2026-11-07 15:35:44        0 \"DIR2/\"\n"
 	if !strings.Contains(stdout.String(), want) {
 		t.Errorf("stdout missing %q; got:\n%s", want, stdout.String())
 	}
@@ -317,20 +317,20 @@ func TestRunLsApple(t *testing.T) {
 		wantContain []string
 	}{
 		{"Apple DOS 3.1 Master.d13", []string{"D13 (raw sector image, 13-sector)", "Filesystem: Apple DOS 3.1", "35 tracks, 1 head, 13 sectors/track, 256 bytes/sector",
-			"Label:\n  \"DISK VOLUME 254\"\n", "Contents:\n  Type Modified                Size Name", "Native\n", `\x08\x05\x0C\x0C\x0F HELLO`,
-			"  -                           10704 APPLESOFT", "113 KiB (116,480 bytes)", "In-use:  39.3%    179 sectors", "Free:    60.7%    276 sectors"}},
+			"Label:\n  \"DISK VOLUME 254\"\n", "Contents:\n  Type Modified                Size Name", "Native\n", `"\\x08\\x05\\x0C\\x0C\\x0F" HELLO`,
+			"  -                           10704 \"APPLESOFT\"", "113 KiB (116,480 bytes)", "In-use:  39.3%    179 sectors", "Free:    60.7%    276 sectors"}},
 		{"Apple DOS 3.1 Master.nib", []string{"NIB (nibblized image", "Filesystem: Apple DOS 3.1",
-			"Label:\n  \"DISK VOLUME 254\"\n", `\x08\x05\x0C\x0C\x0F HELLO`, "  -                           10704 APPLESOFT",
+			"Label:\n  \"DISK VOLUME 254\"\n", `"\\x08\\x05\\x0C\\x0C\\x0F" HELLO`, "  -                           10704 \"APPLESOFT\"",
 			"113 KiB (116,480 bytes)", "In-use:  39.3%    179 sectors", "Free:    60.7%    276 sectors"}},
 		{"Apple DOS 3.3 August 1980.dsk", []string{"Format:\n  Platform:   Apple II\n", "DSK (raw sector image, DOS 3.3 sector order)", "Filesystem: Apple DOS 3.3",
-			"35 tracks, 1 head, 16 sectors/track, 256 bytes/sector", "  -                            1139 HELLO", "  -                             333 \"RETRIEVE TEXT\"",
+			"35 tracks, 1 head, 16 sectors/track, 256 bytes/sector", "  -                            1139 \"HELLO\"", "  -                             333 \"RETRIEVE TEXT\"",
 			"Formatted:   140 KiB (143,360 bytes)", "In-use:  91.2%    511 sectors", "Free:     8.8%     49 sectors"}},
 		{"DOS 3.2 System Master.woz", []string{`WOZ2 (bitstream image, created by "Applesauce v1.1")`, "Filesystem: Apple DOS 3.2",
-			"35 tracks, 1 head, 13 sectors/track, 256 bytes/sector", "Label:\n  \"DISK VOLUME 254\"\n", "  -                             138 HELLO",
-			"  -                           13175 APPLE-TREK", "  -                            6629 PINBALL", "113 KiB (116,480 bytes)",
+			"35 tracks, 1 head, 13 sectors/track, 256 bytes/sector", "Label:\n  \"DISK VOLUME 254\"\n", "  -                             138 \"HELLO\"",
+			"  -                           13175 \"APPLE-TREK\"", "  -                            6629 \"PINBALL\"", "113 KiB (116,480 bytes)",
 			"In-use:  99.3%    452 sectors", "Free:     0.7%      3 sectors"}},
 		{"ProDOS 2.4.2.dsk", []string{"DSK (raw sector image, DOS 3.3 sector order)", "Filesystem: ProDOS", "16 sectors/track",
-			"Label:\n  /PRODOS.2.4.2\n", "  -    2018-01-18 07:00:00    17128 PRODOS", "  -    2018-01-18 06:54:00      497 README",
+			"Label:\n  /PRODOS.2.4.2\n", "  -    2018-01-18 07:00:00    17128 \"PRODOS\"", "  -    2018-01-18 06:54:00      497 \"README\"",
 			"Formatted:   140 KiB (143,360 bytes)", "In-use: 100.0%    560 sectors"}},
 	}
 	for _, tt := range tests {
@@ -371,14 +371,14 @@ func TestRunLsApple(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	if code := run([]string{dos33Path, "ls", "-l"}, &stdout, &stderr); code != 0 ||
-		!strings.Contains(stdout.String(), "  del                          8195 GIRL2\n") {
+		!strings.Contains(stdout.String(), "  del                          8195 \"GIRL2\"\n") {
 		t.Errorf("ls -l dos33.dsk missing deleted GIRL2; got:\n%s", stdout.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
 	if code := run([]string{dos33Path, "ls"}, &stdout, &stderr); code != 0 ||
-		!strings.Contains(stdout.String(), "  GIRL2 (deleted)\n") {
-		t.Errorf("ls dos33.dsk missing GIRL2 (deleted); got:\n%s", stdout.String())
+		!strings.Contains(stdout.String(), "  \"GIRL2\" (deleted)\n") {
+		t.Errorf("ls dos33.dsk missing \"GIRL2\" (deleted); got:\n%s", stdout.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
@@ -421,9 +421,9 @@ func TestRunLsC64(t *testing.T) {
 		wantContain []string
 	}{
 		{"m.u.l.e.d64", []string{"-l"}, []string{"Platform:   Commodore 64", "D64 (1541 disk image, 35 tracks)", "35 tracks, 1 head, 17-21 sectors/track, 256 bytes/sector",
-			"Label:\n  M.U.L.E. 88,2A\n", "Contents:\n  Type Modified                Size Name     Native\n", "  -                              82 M.U.L.E. \"M.U.L.E.\"",
+			"Label:\n  M.U.L.E. 88,2A\n", "Contents:\n  Type Modified                Size Name       Native\n", "  -                              82 \"M.U.L.E.\" \"M.U.L.E.\"",
 			"170 KiB (174,848 bytes)", "250 KB (250,000 bytes)", "BAM:      2.8%     19 sectors", "Free:    57.8%    395 sectors"}},
-		{"m.u.l.e.d64", nil, []string{"Contents:\n  M.U.L.E.\n  MULE.2\n  M\n"}},
+		{"m.u.l.e.d64", nil, []string{"Contents:\n  \"M.U.L.E.\"\n  \"MULE.2\"\n  \"M\"\n"}},
 		{"42 tracks/scan42.d64", nil, []string{"D64 (1541 disk image, 42 tracks)", "Filesystem: CBM DOS (SpeedDOS 40 track BAM)",
 			"  Extra:    4.2%     34 sectors (8,704 bytes)", "  Total:  100.0%    802 sectors (205,312 bytes)"}},
 		{"error info/0006x.d64", []string{"-l"}, []string{"D64 (1541 disk image, 35 tracks, with error table)",
@@ -467,7 +467,7 @@ func TestRunLsC64(t *testing.T) {
 		cmd  string
 		want []string
 	}{
-		{"ls", []string{"PRG (program file, load address $0801)", "  mule.prg\n"}},
+		{"ls", []string{"PRG (program file, load address $0801)", "  \"mule.prg\"\n"}},
 		{"dump", []string{"Commodore 64 PRG File Dump", "Load Address: 0x0801", "80 bytes"}},
 	} {
 		var stdout bytes.Buffer
@@ -491,9 +491,9 @@ func TestRunLsADF(t *testing.T) {
 	for _, w := range []string{
 		"Platform:   Amiga\n  Image:      ADF (Amiga Disk File, raw sector image)\n  Filesystem: Amiga OFS\n",
 		"Label:\n  Amiga\n",
-		"Contents:\n  Type Modified                Size Name\n  -    2026-11-07 14:26:58       42 .info\n",
-		"  d    2026-11-07 14:27:59        0 level1/\n",
-		"  -    2026-11-07 14:23:59       21 note\n",
+		"Contents:\n  Type Modified                Size Name\n  -    2026-11-07 14:26:58       42 \".info\"\n",
+		"  d    2026-11-07 14:27:59        0 \"level1/\"\n",
+		"  -    2026-11-07 14:23:59       21 \"note\"\n",
 		"Formatted:   880 KiB (901,120 bytes)",
 		"In-use:   1.6%     28 sectors (14,336 bytes)",
 		"Free:    98.4%  1,732 sectors (886,784 bytes)",
@@ -508,8 +508,8 @@ func TestRunLsADF(t *testing.T) {
 		t.Fatalf("ls -l -r ofs.adf = %d (stderr: %s)", code, stderr.String())
 	}
 	for _, w := range []string{
-		"  d    2026-11-07 14:27:25        0 level1/level2/\n",
-		"  -    2026-11-07 14:26:53       21 Trashcan/note2\n",
+		"  d    2026-11-07 14:27:25        0 \"level1/level2/\"\n",
+		"  -    2026-11-07 14:26:53       21 \"Trashcan/note2\"\n",
 	} {
 		if !strings.Contains(stdout.String(), w) {
 			t.Errorf("ls -r stdout missing %q; got:\n%s", w, stdout.String())
@@ -550,7 +550,7 @@ func TestRunDefaultLs(t *testing.T) {
 	// Sub-directories are listed recursively.
 	var out, stderr0 bytes.Buffer
 	run([]string{"images/ibm/720kb.img"}, &out, &stderr0)
-	if !strings.Contains(out.String(), "  -    2026-11-07 15:35:50       13 DIR1/FOO.TXT\n") {
+	if !strings.Contains(out.String(), "  -    2026-11-07 15:35:50       13 \"DIR1/FOO.TXT\"\n") {
 		t.Errorf("default listing is not recursive:\n%s", out.String())
 	}
 
@@ -587,8 +587,8 @@ func TestRunCPM86(t *testing.T) {
 		"Platform:   IBM PC",
 		"Filesystem: CP/M-86",
 		"40 tracks, 2 heads, 8 sectors/track, 512 bytes/sector",
-		"  -                           12416 15:CPM.SYS\n",
-		"  -                            1408 DMEXTR.BAS\n",
+		"  -                           12416 \"15:CPM.SYS\"\n",
+		"  -                            1408 \"DMEXTR.BAS\"\n",
 		"Formatted:   320 KiB (327,680 bytes)",
 	} {
 		if !strings.Contains(stdout.String(), w) {

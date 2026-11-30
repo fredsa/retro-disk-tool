@@ -63,6 +63,10 @@ func formatWithCommas[T int | int64 | uint | uint32 | uint64](n T) string {
 }
 
 func formatFilename(name string) string {
+	return fmt.Sprintf("%q", name)
+}
+
+func formatLabel(name string) string {
 	if strings.Contains(name, " ") {
 		return fmt.Sprintf("%q", name)
 	}
@@ -210,7 +214,7 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	header := reader.Header()
 	if header != nil && (header.Name != "" || header.ID != "" || header.DOSType != "") {
 		fmt.Fprintf(stdout, "Label:\n")
-		nameStr := formatFilename(header.Name)
+		nameStr := formatLabel(header.Name)
 		if header.ID != "" || header.DOSType != "" {
 			if header.Name == "" {
 				nameStr = `""`
@@ -228,7 +232,7 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	if dirPath == "" {
 		fmt.Fprintf(stdout, "Contents:\n")
 	} else {
-		fmt.Fprintf(stdout, "Contents of %s/:\n", formatFilename(dirPath))
+		fmt.Fprintf(stdout, "Contents of %s/:\n", formatLabel(dirPath))
 	}
 
 	// Show an extra "Native" column when any entry has a platform specific

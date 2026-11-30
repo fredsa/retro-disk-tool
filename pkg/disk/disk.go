@@ -15,6 +15,7 @@ import (
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/cpm"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/ibm"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/imd"
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/ipf"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/trs80"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/util"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/zx81"
@@ -103,6 +104,12 @@ func Open(filename string, r io.ReaderAt, size int64) (Reader, error) {
 			return nil, err
 		}
 		return &adfAdapter{fs: fs}, nil
+	case ".ipf":
+		img, err := ipf.Open(r, size)
+		if err != nil {
+			return nil, err
+		}
+		return &ipfAdapter{img: img}, nil
 	case ".prg":
 		p, err := c64.OpenPRG(filename, r, size)
 		if err != nil {
@@ -846,3 +853,23 @@ func (a *imdAdapter) Dump(w io.Writer) error {
 	fmt.Fprintln(w)
 	return a.Reader.Dump(w)
 }
+
+type ipfAdapter struct {
+	img *ipf.Image
+}
+
+func (a *ipfAdapter) Format() *util.FormatInfo { return a.img.Format() }
+func (a *ipfAdapter) Header() *DiskHeader      { return nil }
+func (a *ipfAdapter) List() ([]Entry, error) {
+	return nil, fmt.Errorf("listing files is not supported for IPF images")
+}
+func (a *ipfAdapter) Usage() (*Usage, error) {
+	return &Usage{HasUsage: false}, nil
+}
+func (a *ipfAdapter) ReadFile(path string) ([]byte, error) {
+	return nil, fmt.Errorf("reading files is not supported for IPF images")
+}
+func (a *ipfAdapter) Dump(w io.Writer) error {
+	return a.img.Dump(w)
+}
+

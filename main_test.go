@@ -658,3 +658,24 @@ func TestRunBootAppleDOS33(t *testing.T) {
 		}
 	}
 }
+
+func TestRunDumpIPF(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := "images/amiga/RuffNTumble_Disk1.ipf"
+	if code := run([]string{"dump", path}, &stdout, &stderr); code != 0 {
+		t.Fatalf("run(dump %s) = %d (stderr: %s)", path, code, stderr.String())
+	}
+	for _, w := range []string{
+		"IPF (Interchangeable Preservation Format) Disk Image Dump",
+		"Total size:    1048872 bytes",
+		"Encoder:       CAPS rev 1",
+		"Platforms:     Amiga",
+		"Records:       CAPS=1, INFO=1, IMGE=164, DATA=164",
+		"Copylock Amiga",
+	} {
+		if !strings.Contains(stdout.String(), w) {
+			t.Errorf("dump stdout missing %q", w)
+		}
+	}
+}
+

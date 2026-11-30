@@ -101,7 +101,7 @@ func TestRunCat(t *testing.T) {
 
 func TestRunLsIMG(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"images/ibm/144mb.img", "ls", "-l"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"images/ibm/144mb.img", "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run(ls -l 144mb.img) = %d (stderr: %s)", code, stderr.String())
 	}
 	for _, w := range []string{
@@ -126,7 +126,7 @@ func TestRunLsIMG(t *testing.T) {
 
 func TestRunLsSubdir(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"images/ibm/720kb.img", "ls", "-l", "DIR1"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"images/ibm/720kb.img", "ls", "DIR1"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run(ls -l 720kb.img DIR1) = %d (stderr: %s)", code, stderr.String())
 	}
 	want := "Contents of DIR1/:\n  Type Modified                Size Name\n  -    2026-11-07 15:35:50       13 \"FOO.TXT\"\n"
@@ -136,7 +136,7 @@ func TestRunLsSubdir(t *testing.T) {
 
 	stdout.Reset()
 	if code := run([]string{"images/ibm/720kb.img", "ls", "/.fseventsd/"}, &stdout, &stderr); code != 0 ||
-		!strings.Contains(stdout.String(), "Contents of .fseventsd/:\n  \"fseventsd-uuid\"\n") {
+		!strings.Contains(stdout.String(), "Contents of .fseventsd/:\n  Type Modified                Size Name\n  -    2026-11-07 15:35:28       36 \"fseventsd-uuid\"\n") {
 		t.Errorf("ls 720kb.img /.fseventsd/ = code %d; got:\n%s", code, stdout.String())
 	}
 
@@ -150,7 +150,7 @@ func TestRunLsSubdir(t *testing.T) {
 
 func TestRunLsRecursive(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"images/ibm/720kb.img", "ls", "-l", "-r"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"images/ibm/720kb.img", "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run(ls -l -r 720kb.img) = %d (stderr: %s)", code, stderr.String())
 	}
 	want := "Contents:\n  Type Modified                Size Name\n" +
@@ -261,7 +261,7 @@ func TestRunLsWarnings(t *testing.T) {
 
 func TestRunLsC64Containers(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{testimages.Path(t, "c64", "error info/0905.d64.d81"), "ls", "-l", "-r"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{testimages.Path(t, "c64", "error info/0905.d64.d81"), "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("ls -l -r 0905.d64.d81 = %d (stderr: %s)", code, stderr.String())
 	}
 	for _, w := range []string{
@@ -337,7 +337,7 @@ func TestRunLsApple(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := testimages.Path(t, "apple", tt.name)
 			var stdout, stderr bytes.Buffer
-			if code := run([]string{path, "ls", "-l"}, &stdout, &stderr); code != 0 {
+			if code := run([]string{path, "ls"}, &stdout, &stderr); code != 0 {
 				t.Fatalf("ls -l %s = %d (stderr: %s)", tt.name, code, stderr.String())
 			}
 			for _, w := range tt.wantContain {
@@ -370,15 +370,9 @@ func TestRunLsApple(t *testing.T) {
 	dos33Path := testimages.Path(t, "apple", "dos33.dsk")
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{dos33Path, "ls", "-l"}, &stdout, &stderr); code != 0 ||
-		!strings.Contains(stdout.String(), "  del                          8195 \"GIRL2\"\n") {
-		t.Errorf("ls -l dos33.dsk missing deleted GIRL2; got:\n%s", stdout.String())
-	}
-	stdout.Reset()
-	stderr.Reset()
 	if code := run([]string{dos33Path, "ls"}, &stdout, &stderr); code != 0 ||
-		!strings.Contains(stdout.String(), "  \"GIRL2\" (deleted)\n") {
-		t.Errorf("ls dos33.dsk missing \"GIRL2\" (deleted); got:\n%s", stdout.String())
+		!strings.Contains(stdout.String(), "  del                          8195 \"GIRL2\"\n") {
+		t.Errorf("ls dos33.dsk missing deleted GIRL2; got:\n%s", stdout.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
@@ -395,7 +389,7 @@ func TestRunCRT(t *testing.T) {
 		args        []string
 		wantContain []string
 	}{
-		{[]string{path, "ls", "-l"}, []string{"Format:\n  Platform:   Commodore 64\n", "CRT (cartridge image, version 1.0, hardware type 32, 76 CHIP packets)",
+		{[]string{path, "ls"}, []string{"Format:\n  Platform:   Commodore 64\n", "CRT (cartridge image, version 1.0, hardware type 32, 76 CHIP packets)",
 			"  Filesystem: EasyFS\n", "Contents:\n  Type Modified                Size Name\n",
 			"  -                            8192 \"C64 Diag 586220\"", "  -                           11633 \"D: Paradise Lost\""}},
 		{[]string{path, "dump"}, []string{"Commodore 64 Cartridge (CRT) Dump", "ndefpack 1.0.1", "EasyFS Directory (35 entries)", "CHIP Packets (76)"}},
@@ -420,13 +414,13 @@ func TestRunLsC64(t *testing.T) {
 		args        []string // ls flags
 		wantContain []string
 	}{
-		{"m.u.l.e.d64", []string{"-l"}, []string{"Platform:   Commodore 64", "D64 (1541 disk image, 35 tracks)", "35 tracks, 1 head, 17-21 sectors/track, 256 bytes/sector",
+		{"m.u.l.e.d64", nil, []string{"Platform:   Commodore 64", "D64 (1541 disk image, 35 tracks)", "35 tracks, 1 head, 17-21 sectors/track, 256 bytes/sector",
 			"Label:\n  M.U.L.E. 88,2A\n", "Contents:\n  Type Modified                Size Name       Native\n", "  -                              82 \"M.U.L.E.\" \"M.U.L.E.\"",
 			"170 KiB (174,848 bytes)", "250 KB (250,000 bytes)", "BAM:      2.8%     19 sectors", "Free:    57.8%    395 sectors"}},
-		{"m.u.l.e.d64", nil, []string{"Contents:\n  \"M.U.L.E.\"\n  \"MULE.2\"\n  \"M\"\n"}},
+		{"m.u.l.e.d64", nil, []string{"  -                              82 \"M.U.L.E.\" \"M.U.L.E.\""}},
 		{"42 tracks/scan42.d64", nil, []string{"D64 (1541 disk image, 42 tracks)", "Filesystem: CBM DOS (SpeedDOS 40 track BAM)",
 			"  Extra:    4.2%     34 sectors (8,704 bytes)", "  Total:  100.0%    802 sectors (205,312 bytes)"}},
-		{"error info/0006x.d64", []string{"-l"}, []string{"D64 (1541 disk image, 35 tracks, with error table)",
+		{"error info/0006x.d64", nil, []string{"D64 (1541 disk image, 35 tracks, with error table)",
 			"Warning: broken directory on disk (track 13, sector 15: 23, READ ERROR (checksum error in data block))",
 			"Warning: 1 sectors have read errors in the error table (13/15)"}},
 		{"bam message/06-expert_v41.d64", nil, []string{"  Comment:    BETA VERSION EXPERT V4.1                  SN 66151122354\n"}},
@@ -467,7 +461,7 @@ func TestRunLsC64(t *testing.T) {
 		cmd  string
 		want []string
 	}{
-		{"ls", []string{"PRG (program file, load address $0801)", "  \"mule.prg\"\n"}},
+		{"ls", []string{"PRG (program file, load address $0801)", "  -                              80 \"mule.prg\"\n"}},
 		{"dump", []string{"Commodore 64 PRG File Dump", "Load Address: 0x0801", "80 bytes"}},
 	} {
 		var stdout bytes.Buffer
@@ -485,7 +479,7 @@ func TestRunLsC64(t *testing.T) {
 func TestRunLsADF(t *testing.T) {
 	const path = "images/amiga/ofs.adf"
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{path, "ls", "-l"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{path, "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("ls -l ofs.adf = %d (stderr: %s)", code, stderr.String())
 	}
 	for _, w := range []string{
@@ -504,7 +498,7 @@ func TestRunLsADF(t *testing.T) {
 	}
 
 	stdout.Reset()
-	if code := run([]string{path, "ls", "-l", "-r"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{path, "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("ls -l -r ofs.adf = %d (stderr: %s)", code, stderr.String())
 	}
 	for _, w := range []string{
@@ -540,7 +534,7 @@ func TestRunDefaultLs(t *testing.T) {
 		if code := run(args, &got, &stderr); code != 0 {
 			t.Fatalf("run(%q) = %d (stderr: %s)", args, code, stderr.String())
 		}
-		lsArgs := append([]string{args[0], "ls", "-l", "-r"}, args[1:]...)
+		lsArgs := append([]string{args[0], "ls"}, args[1:]...)
 		run(lsArgs, &want, &stderr)
 		if got.String() != want.String() || !strings.Contains(got.String(), "Type Modified                Size Name") {
 			t.Errorf("run(%q) output differs from ls -l -r:\n%s", args, got.String())
@@ -572,7 +566,7 @@ func TestRunDefaultLs(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	run([]string{"--help"}, &stdout, &stderr)
-	if !strings.Contains(stdout.String(), "rdt <file> [<dir>]                (same as rdt <file> ls -l -r [<dir>])") {
+	if !strings.Contains(stdout.String(), "rdt <file> [<dir>]                (same as rdt <file> ls [<dir>])") {
 		t.Errorf("help missing the default ls usage:\n%s", stdout.String())
 	}
 }
@@ -580,7 +574,7 @@ func TestRunDefaultLs(t *testing.T) {
 func TestRunCPM86(t *testing.T) {
 	path := testimages.Path(t, "cpm", "cpm86-1-2x40x8x512-ibm.320.img")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{path, "ls", "-l"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{path, "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run(ls -l %s) = %d (stderr: %s)", path, code, stderr.String())
 	}
 	for _, w := range []string{

@@ -88,21 +88,19 @@ rdt -h | --help
 rdt terminal
 
 rdt workbench.adf
-rdt workbench.adf ls -l
-rdt dos.img ls -l DOS
-rdt dos.img ls -l -r
+rdt workbench.adf ls
+rdt dos.img ls DOS
 rdt workbench.adf dump
 rdt dos33.dsk boot
 rdt dos33.dsk boot -d
 rdt workbench.adf cat Clock
 ```
 
-`ls` prints the disk image format (`Format:`), the disk label (`Label:`), and the file listing (`Contents:`).
-Running `rdt` with just a file (and optionally a directory) is the same as `rdt <file> ls -l -r [<dir>]`.
-An optional directory argument lists a subdirectory instead of the root, on formats with subdirectories (Amiga,
-IBM PC, C64 D81 / DFI),
-and `-r` lists subdirectories recursively, naming each entry by its path.
-With `-l` the listing has `Type`, `Modified`, `Size` and `Name` columns. For Apple II (DOS 3.x) and C64 disks, an
+`ls` prints the disk image format (`Format:`), the disk label (`Label:`), and the recursive long file listing (`Contents:`).
+Running `rdt` with just a file (and optionally a directory) is the same as `rdt <file> ls [<dir>]`.
+An optional directory argument limits the listing to files inside that subdirectory, on formats with subdirectories (Amiga,
+IBM PC, C64 D81 / DFI).
+The listing has `Type`, `Modified`, `Size` and `Name` columns. For Apple II (DOS 3.x) and C64 disks, an
 extra `Native` column shows the file name as the original computer displayed it, using Unicode and ANSI styling:
 
 - Apple II: inverse and flashing characters (flashing is shown as inverse yellow, since many terminals ignore blink)

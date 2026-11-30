@@ -22,8 +22,8 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  rdt -v | --version")
 	fmt.Fprintln(w, "  rdt -h | --help")
 	fmt.Fprintln(w, "  rdt terminal")
-	fmt.Fprintln(w, "  rdt <file> [<dir>]                (same as rdt <file> ls -l -r [<dir>])")
-	fmt.Fprintln(w, "  rdt <file> ls [-l] [-r] [<dir>]")
+	fmt.Fprintln(w, "  rdt <file> [<dir>]                (same as rdt <file> ls [<dir>])")
+	fmt.Fprintln(w, "  rdt <file> ls [<dir>]")
 	fmt.Fprintln(w, "  rdt <file> dump")
 	fmt.Fprintln(w, "  rdt <file> boot [-d]")
 	fmt.Fprintln(w, "  rdt <file> cat <path>")
@@ -31,7 +31,7 @@ func printHelp(w io.Writer) {
 
 func printLsHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  rdt <file> ls [-l] [-r] [<dir>]")
+	fmt.Fprintln(w, "  rdt <file> ls [<dir>]")
 }
 
 func printDumpHelp(w io.Writer) {
@@ -162,8 +162,6 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	lsFlags.Usage = func() {
 		printLsHelp(stderr)
 	}
-	longFlag := lsFlags.Bool("l", false, "use a long listing format")
-	recursiveFlag := lsFlags.Bool("r", false, "list subdirectories recursively")
 	if err := lsFlags.Parse(args); err != nil {
 		return 1
 	}
@@ -200,7 +198,7 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	} else {
 		err = fmt.Errorf("subdirectories are not supported for this disk format")
 	}
-	if err == nil && *recursiveFlag {
+	if err == nil {
 		if dl, ok := reader.(disk.DirLister); ok {
 			entries, err = listRecursive(dl, dirPath, entries, 0)
 		}
@@ -255,19 +253,17 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 			hasNative = true
 		}
 	}
-	useANSI := *longFlag && hasNative && useColor
-	if *longFlag {
-		var hdr string
-		if hasNative {
-			if nameWidth < len("Name") {
-				nameWidth = len("Name")
-			}
-			hdr = fmt.Sprintf("  %-4s %-19s %8s %-*s %s", "Type", "Modified", "Size", nameWidth, "Name", "Native")
-		} else {
-			hdr = fmt.Sprintf("  %-4s %-19s %8s %s", "Type", "Modified", "Size", "Name")
+	useANSI := hasNative && useColor
+	var hdr string
+	if hasNative {
+		if nameWidth < len("Name") {
+			nameWidth = len("Name")
 		}
-		fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.Dim, hdr))
+		hdr = fmt.Sprintf("  %-4s %-19s %8s %-*s %s", "Type", "Modified", "Size", nameWidth, "Name", "Native")
+	} else {
+		hdr = fmt.Sprintf("  %-4s %-19s %8s %s", "Type", "Modified", "Size", "Name")
 	}
+	fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.Dim, hdr))
 
 	for i, entry := range entries {
 		if entry.Corrupt && entry.Error != "" {
@@ -287,53 +283,41 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 		} else if entry.IsDir {
 			nameColor = terminal.BoldBlue
 		}
-		if *longFlag {
-			typeIndicator := "-"
-			if entry.Deleted {
-				typeIndicator = "del"
-			} else if entry.Corrupt {
-				typeIndicator = "?"
-			} else if entry.IsDir {
-				typeIndicator = "d"
+		typeIndicator := "-"
+		if entry.Deleted {
+			typeIndicator = "del"
+		} else if entry.Corrupt {
+			typeIndicator = "?"
+		} else if entry.IsDir {
+			typeIndicator = "d"
+		}
+		displayName := displayNames[i]
+		coloredName := displayName
+		if nameColor != "" {
+			coloredName = terminal.Colorize(useColor, nameColor, displayName)
+		}
+		typeCol := fmt.Sprintf("%-4s", typeIndicator)
+		if nameColor != "" {
+			typeCol = terminal.Colorize(useColor, nameColor, typeCol)
+		}
+		timeStr := "                   "
+		if entry.ModTime != nil {
+			timeStr = entry.ModTime.Format("2006-01-02 15:04:05")
+			if entry.DateOnly {
+				timeStr = entry.ModTime.Format("2006-01-02         ")
 			}
-			displayName := displayNames[i]
-			coloredName := displayName
-			if nameColor != "" {
-				coloredName = terminal.Colorize(useColor, nameColor, displayName)
+		}
+		timeCol := terminal.Colorize(useColor, terminal.Dim, timeStr)
+		sizeCol := terminal.Colorize(useColor, terminal.Green, fmt.Sprintf("%8d", entry.Size))
+		if hasNative {
+			pad := strings.Repeat(" ", nameWidth-utf8.RuneCountInString(displayName))
+			native := terminal.Render(entry.Native, useANSI)
+			if len(entry.Native) == 0 {
+				native = entry.Name
 			}
-			typeCol := fmt.Sprintf("%-4s", typeIndicator)
-			if nameColor != "" {
-				typeCol = terminal.Colorize(useColor, nameColor, typeCol)
-			}
-			timeStr := "                   "
-			if entry.ModTime != nil {
-				timeStr = entry.ModTime.Format("2006-01-02 15:04:05")
-				if entry.DateOnly {
-					timeStr = entry.ModTime.Format("2006-01-02         ")
-				}
-			}
-			timeCol := terminal.Colorize(useColor, terminal.Dim, timeStr)
-			sizeCol := terminal.Colorize(useColor, terminal.Green, fmt.Sprintf("%8d", entry.Size))
-			if hasNative {
-				pad := strings.Repeat(" ", nameWidth-utf8.RuneCountInString(displayName))
-				native := terminal.Render(entry.Native, useANSI)
-				if len(entry.Native) == 0 {
-					native = entry.Name
-				}
-				fmt.Fprintf(stdout, "  %s %s %s %s%s %s\n", typeCol, timeCol, sizeCol, coloredName, pad, native)
-			} else {
-				fmt.Fprintf(stdout, "  %s %s %s %s\n", typeCol, timeCol, sizeCol, coloredName)
-			}
+			fmt.Fprintf(stdout, "  %s %s %s %s%s %s\n", typeCol, timeCol, sizeCol, coloredName, pad, native)
 		} else {
-			fname := formatFilename(entry.Name)
-			if nameColor != "" {
-				fname = terminal.Colorize(useColor, nameColor, fname)
-			}
-			if entry.Deleted {
-				fmt.Fprintf(stdout, "  %s %s\n", fname, terminal.Colorize(useColor, terminal.DimRed, "(deleted)"))
-			} else {
-				fmt.Fprintf(stdout, "  %s\n", fname)
-			}
+			fmt.Fprintf(stdout, "  %s %s %s %s\n", typeCol, timeCol, sizeCol, coloredName)
 		}
 	}
 
@@ -344,7 +328,7 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 			break
 		}
 	}
-	if *longFlag && hasCorrupt {
+	if hasCorrupt {
 		fmt.Fprintln(stdout)
 		if len(corruptWarnings) > 0 {
 			fmt.Fprintf(stdout, "%s\n", terminal.Colorize(useColor, terminal.BoldYellow, fmt.Sprintf("Warning: broken directory on disk (%s)", strings.Join(corruptWarnings, "; "))))
@@ -576,7 +560,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	diskPath := args[0]
 	rest := args[1:]
 	if len(rest) == 0 {
-		return runLs(diskPath, []string{"-l", "-r"}, stdout, stderr)
+		return runLs(diskPath, nil, stdout, stderr)
 	}
 
 	switch rest[0] {
@@ -590,7 +574,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCat(diskPath, rest[1:], stdout, stderr)
 	default:
 		if len(rest) == 1 && !strings.HasPrefix(rest[0], "-") {
-			return runLs(diskPath, []string{"-l", "-r", rest[0]}, stdout, stderr)
+			return runLs(diskPath, []string{rest[0]}, stdout, stderr)
 		}
 		fmt.Fprintf(stderr, "Unknown command: %s\n\n", rest[0])
 		printHelp(stderr)

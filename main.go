@@ -258,9 +258,9 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 			if nameWidth < len("Name") {
 				nameWidth = len("Name")
 			}
-			fmt.Fprintf(stdout, "  %-4s %8s %-19s %-*s %s\n", "Type", "Size", "Modified", nameWidth, "Name", "Native")
+			fmt.Fprintf(stdout, "  %-4s %-19s %8s %-*s %s\n", "Type", "Modified", "Size", nameWidth, "Name", "Native")
 		} else {
-			fmt.Fprintf(stdout, "  %-4s %8s %-19s %s\n", "Type", "Size", "Modified", "Name")
+			fmt.Fprintf(stdout, "  %-4s %-19s %8s %s\n", "Type", "Modified", "Size", "Name")
 		}
 	}
 
@@ -297,9 +297,9 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 				if len(entry.Native) == 0 {
 					native = entry.Name
 				}
-				fmt.Fprintf(stdout, "  %-4s %8d %s %s%s %s\n", typeIndicator, entry.Size, timeStr, displayName, pad, native)
+				fmt.Fprintf(stdout, "  %-4s %s %8d %s%s %s\n", typeIndicator, timeStr, entry.Size, displayName, pad, native)
 			} else {
-				fmt.Fprintf(stdout, "  %-4s %8d %s %s\n", typeIndicator, entry.Size, timeStr, displayName)
+				fmt.Fprintf(stdout, "  %-4s %s %8d %s\n", typeIndicator, timeStr, entry.Size, displayName)
 			}
 		} else {
 			if entry.Deleted {

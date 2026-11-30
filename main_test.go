@@ -683,3 +683,55 @@ func TestRunDumpIPF(t *testing.T) {
 	}
 }
 
+func TestRunEmbedded(t *testing.T) {
+	ef3 := "images/c64/EF3 Adrian Toolset.crt"
+	mule := testimages.Path(t, "c64", "m.u.l.e.d64")
+
+	tests := []struct {
+		name        string
+		args        []string
+		wantContain []string
+	}{
+		{
+			"EF3 embedded CRT",
+			[]string{ef3, "C64 Diag 586220"},
+			[]string{"CRT (cartridge image, version 1.0, hardware type 0, 1 CHIP packets)", "\"C64 Diag 586220\""},
+		},
+		{
+			"EF3 embedded CRT dump",
+			[]string{ef3, "C64 Diag 586220", "dump"},
+			[]string{"Commodore 64 Cartridge (CRT) Dump", "Cartridge Name: \"C64 Diag 586220\"", "Load Address: 0x8000, Size: 8192 bytes"},
+		},
+		{
+			"EF3 embedded PRG",
+			[]string{ef3, "Test Patterns"},
+			[]string{"PRG (program file, load address $0801)", "1052"},
+		},
+		{
+			"D64 embedded PRG",
+			[]string{mule, "M.U.L.E."},
+			[]string{"PRG (program file, load address $0801)", "80"},
+		},
+		{
+			"D64 embedded PRG dump",
+			[]string{mule, "M.U.L.E.", "dump"},
+			[]string{"Commodore 64 PRG File Dump", "Load Address: 0x0801", "80 bytes"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := run(tt.args, &stdout, &stderr); code != 0 {
+				t.Fatalf("run(%q) = %d (stderr: %s)", tt.args, code, stderr.String())
+			}
+			for _, w := range tt.wantContain {
+				if !strings.Contains(stdout.String(), w) {
+					t.Errorf("run(%q) stdout missing %q; got:\n%s", tt.args, w, stdout.String())
+				}
+			}
+		})
+	}
+}
+
+

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  rdt -h | --help")
 	fmt.Fprintln(w, "  rdt terminal")
 	fmt.Fprintln(w, "  rdt <file> [<dir>]                (same as rdt <file> ls [<dir>])")
+	fmt.Fprintln(w, "  rdt <file> <path> [cmd ...]       (analyze a file inside <file>)")
 	fmt.Fprintln(w, "  rdt <file> ls [<dir>]")
 	fmt.Fprintln(w, "  rdt <file> dump")
 	fmt.Fprintln(w, "  rdt <file> boot [-d]")
@@ -190,7 +192,12 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 	}
 
 	dirPath := strings.Trim(lsFlags.Arg(0), `/\`)
+	return lsReader(reader, diskPath, dirPath, stdout, stderr)
+}
+
+func lsReader(reader disk.Reader, diskPath, dirPath string, stdout, stderr io.Writer) int {
 	var entries []disk.Entry
+	var err error
 	if dirPath == "" {
 		entries, err = reader.List()
 	} else if dl, ok := reader.(disk.DirLister); ok {
@@ -533,6 +540,114 @@ func runCat(diskPath string, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func openEmbedded(parent disk.Reader, name string, data []byte) (disk.Reader, error) {
+	r := bytes.NewReader(data)
+	size := int64(len(data))
+	if inner, err := disk.Open(name, r, size); err == nil {
+		return inner, nil
+	}
+	if bytes.HasPrefix(data, []byte("C64 CARTRIDGE")) {
+		return disk.Open(name+".crt", r, size)
+	}
+	if f := parent.Format(); f != nil && f.Platform == "Commodore 64" && len(data) >= 2 {
+		return disk.Open(name+".prg", r, size)
+	}
+	return nil, fmt.Errorf("unrecognized embedded file format for %q (%d bytes)", name, len(data))
+}
+
+func runEmbedded(diskPath, innerPath string, rest []string, stdout, stderr io.Writer) int {
+	f, err := os.Open(diskPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
+		return 1
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil {
+		fmt.Fprintf(stderr, "Error getting file info for %q: %v\n", diskPath, err)
+		return 1
+	}
+
+	parent, err := disk.Open(diskPath, f, fi.Size())
+	if err != nil {
+		fmt.Fprintf(stderr, "Error reading disk image %q: %v\n", diskPath, err)
+		return 1
+	}
+
+	// If no extra command was given and innerPath is a directory, list it.
+	if len(rest) == 0 {
+		if dl, ok := parent.(disk.DirLister); ok {
+			if _, derr := dl.ListDir(strings.Trim(innerPath, `/\`)); derr == nil {
+				return runLs(diskPath, []string{innerPath}, stdout, stderr)
+			}
+		}
+	}
+
+	data, err := parent.ReadFile(innerPath)
+	if err != nil {
+		// Fall back to runLs so directory errors are reported consistently.
+		if len(rest) == 0 {
+			return runLs(diskPath, []string{innerPath}, stdout, stderr)
+		}
+		fmt.Fprintf(stderr, "Error reading %q in %q: %v\n", innerPath, diskPath, err)
+		return 1
+	}
+
+	inner, err := openEmbedded(parent, innerPath, data)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error inspecting %q in %q: %v\n", innerPath, diskPath, err)
+		return 1
+	}
+
+	if len(rest) == 0 {
+		return lsReader(inner, innerPath, "", stdout, stderr)
+	}
+	switch rest[0] {
+	case "ls":
+		dirPath := ""
+		if len(rest) > 1 {
+			dirPath = strings.Trim(rest[1], `/\`)
+		}
+		return lsReader(inner, innerPath, dirPath, stdout, stderr)
+	case "dump":
+		if err := inner.Dump(stdout); err != nil {
+			fmt.Fprintf(stderr, "Error dumping %q: %v\n", innerPath, err)
+			return 1
+		}
+		return 0
+	case "boot":
+		disasm := len(rest) > 1 && rest[1] == "-d"
+		bd, ok := inner.(disk.BootDumper)
+		if !ok {
+			fmt.Fprintf(stderr, "Error dumping boot sector of %q: boot sector dump is not supported for this disk format\n", innerPath)
+			return 1
+		}
+		printFormat(stdout, inner.Format())
+		if err := bd.DumpBoot(stdout, disasm); err != nil {
+			fmt.Fprintf(stderr, "Error dumping boot sector of %q: %v\n", innerPath, err)
+			return 1
+		}
+		return 0
+	case "cat":
+		if len(rest) != 2 {
+			printCatHelp(stderr)
+			return 1
+		}
+		content, err := inner.ReadFile(rest[1])
+		if err != nil {
+			fmt.Fprintf(stderr, "Error reading %q in %q: %v\n", rest[1], innerPath, err)
+			return 1
+		}
+		stdout.Write(content)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "Unknown command: %s\n\n", rest[0])
+		printHelp(stderr)
+		return 1
+	}
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printHelp(stderr)
@@ -573,8 +688,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "cat":
 		return runCat(diskPath, rest[1:], stdout, stderr)
 	default:
-		if len(rest) == 1 && !strings.HasPrefix(rest[0], "-") {
-			return runLs(diskPath, []string{rest[0]}, stdout, stderr)
+		if !strings.HasPrefix(rest[0], "-") {
+			return runEmbedded(diskPath, rest[0], rest[1:], stdout, stderr)
 		}
 		fmt.Fprintf(stderr, "Unknown command: %s\n\n", rest[0])
 		printHelp(stderr)

@@ -79,4 +79,22 @@ func TestCRT(t *testing.T) {
 	if entries[0].Size != 8192 {
 		t.Errorf("entry[0] size = %d, want 8192", entries[0].Size)
 	}
+
+	// Read embedded 8K CRT cartridge.
+	cartData, err := crt.ReadFile("C64 Diag 586220")
+	if err != nil {
+		t.Fatalf("ReadFile(C64 Diag 586220) failed: %v", err)
+	}
+	if len(cartData) != 64+16+8192 || string(cartData[:13]) != "C64 CARTRIDGE" {
+		t.Errorf("C64 Diag 586220 CRT = %d bytes, prefix %q; want valid 8K CRT", len(cartData), string(cartData[:13]))
+	}
+
+	// Read embedded PRG program.
+	prgData, err := crt.ReadFile("Test Patterns")
+	if err != nil {
+		t.Fatalf("ReadFile(Test Patterns) failed: %v", err)
+	}
+	if len(prgData) != 1054 || prgData[0] != 0x01 || prgData[1] != 0x08 {
+		t.Errorf("Test Patterns PRG = %d bytes, load $%02X%02X; want 1054 bytes at $0801", len(prgData), prgData[1], prgData[0])
+	}
 }

@@ -244,7 +244,156 @@ func (c *CRTFile) Usage() (*DiskUsageInfo, error) {
 	}, nil
 }
 
+func (c *CRTFile) bankData(bank, loadAddr uint16) []byte {
+	for _, ch := range c.chips {
+		if ch.Bank == bank && ch.LoadAddr == loadAddr && ch.DataOffset+int(ch.RomSize) <= len(c.data) {
+			return c.data[ch.DataOffset : ch.DataOffset+int(ch.RomSize)]
+		}
+	}
+	return nil
+}
+
+func buildCRT(name string, cartType uint16, exrom, game byte, chips []struct {
+	bank     uint16
+	loadAddr uint16
+	data     []byte
+}) []byte {
+	var out []byte
+	hdr := make([]byte, 64)
+	copy(hdr[0:16], "C64 CARTRIDGE   ")
+	binary.BigEndian.PutUint32(hdr[0x10:0x14], 64)
+	hdr[0x14] = 1 // version 1.0
+	hdr[0x15] = 0
+	binary.BigEndian.PutUint16(hdr[0x16:0x18], cartType)
+	hdr[0x18] = exrom
+	hdr[0x19] = game
+	copy(hdr[0x20:0x40], name)
+	out = append(out, hdr...)
+
+	for _, ch := range chips {
+		pkt := make([]byte, 16)
+		copy(pkt[0:4], "CHIP")
+		binary.BigEndian.PutUint32(pkt[4:8], uint32(16+len(ch.data)))
+		binary.BigEndian.PutUint16(pkt[8:10], 0) // ROM
+		binary.BigEndian.PutUint16(pkt[10:12], ch.bank)
+		binary.BigEndian.PutUint16(pkt[12:14], ch.loadAddr)
+		binary.BigEndian.PutUint16(pkt[14:16], uint16(len(ch.data)))
+		out = append(out, pkt...)
+		out = append(out, ch.data...)
+	}
+	return out
+}
+
+func (c *CRTFile) readEasyFSEntry(e EasyFSEntry) ([]byte, error) {
+	efsType := e.Flags & 0x1F
+	type chipSpec struct {
+		bank     uint16
+		loadAddr uint16
+		data     []byte
+	}
+	switch efsType {
+	case 0x10: // 8K normal CRT
+		roml := c.bankData(uint16(e.Bank), 0x8000)
+		if len(roml) < 8192 {
+			return nil, fmt.Errorf("missing 8K ROML bank %d for %q", e.Bank, e.Name)
+		}
+		return buildCRT(e.Name, 0, 0, 1, []struct {
+			bank     uint16
+			loadAddr uint16
+			data     []byte
+		}{{0, 0x8000, roml[:8192]}}), nil
+	case 0x11: // 16K normal CRT
+		roml := c.bankData(uint16(e.Bank), 0x8000)
+		romh := c.bankData(uint16(e.Bank), 0xA000)
+		if len(roml) < 8192 || len(romh) < 8192 {
+			return nil, fmt.Errorf("missing 16K ROM bank %d for %q", e.Bank, e.Name)
+		}
+		rom := append(append([]byte(nil), roml[:8192]...), romh[:8192]...)
+		return buildCRT(e.Name, 0, 0, 0, []struct {
+			bank     uint16
+			loadAddr uint16
+			data     []byte
+		}{{0, 0x8000, rom}}), nil
+	case 0x12: // 8K Ultimax CRT
+		romh := c.bankData(uint16(e.Bank), 0xA000)
+		if len(romh) < 8192 {
+			return nil, fmt.Errorf("missing 8K Ultimax ROMH bank %d for %q", e.Bank, e.Name)
+		}
+		return buildCRT(e.Name, 0, 1, 0, []struct {
+			bank     uint16
+			loadAddr uint16
+			data     []byte
+		}{{0, 0xE000, romh[:8192]}}), nil
+	case 0x13: // Ocean / multi-bank 8K CRT
+		nBanks := int(e.Size / 8192)
+		var chips []struct {
+			bank     uint16
+			loadAddr uint16
+			data     []byte
+		}
+		for i := 0; i < nBanks; i++ {
+			b := uint16(e.Bank) + uint16(i/2)
+			load := uint16(0x8000)
+			if i%2 == 1 {
+				load = 0xA000
+			}
+			d := c.bankData(b, load)
+			if len(d) < 8192 {
+				return nil, fmt.Errorf("missing Ocean bank %d ($%04X) for %q", b, load, e.Name)
+			}
+			chips = append(chips, struct {
+				bank     uint16
+				loadAddr uint16
+				data     []byte
+			}{uint16(i), 0x8000, d[:8192]})
+		}
+		return buildCRT(e.Name, 5, 0, 0, chips), nil
+	default:
+		// PRG / linear data across 16 KiB banks (ROML $8000 = 0x0000..0x1FFF, ROMH $A000 = 0x2000..0x3FFF).
+		out := make([]byte, 0, e.Size)
+		rem := int(e.Size)
+		bank := uint16(e.Bank)
+		off := int(e.Offset)
+		if off >= 0x4000 {
+			off &= 0x3FFF
+		}
+		for rem > 0 {
+			var chunk []byte
+			var chunkOff int
+			if off < 0x2000 {
+				chunk = c.bankData(bank, 0x8000)
+				chunkOff = off
+			} else {
+				chunk = c.bankData(bank, 0xA000)
+				chunkOff = off - 0x2000
+			}
+			if chunk == nil || chunkOff >= len(chunk) {
+				return nil, fmt.Errorf("truncated EasyFS data for %q at bank %d offset 0x%04X", e.Name, bank, off)
+			}
+			n := len(chunk) - chunkOff
+			if n > rem {
+				n = rem
+			}
+			out = append(out, chunk[chunkOff:chunkOff+n]...)
+			rem -= n
+			off += n
+			if off >= 0x4000 {
+				off -= 0x4000
+				bank++
+			}
+		}
+		return out, nil
+	}
+}
+
 func (c *CRTFile) ReadFile(targetName string) ([]byte, error) {
+	if len(c.easyFS) > 0 {
+		for _, e := range c.easyFS {
+			if strings.EqualFold(e.Name, targetName) {
+				return c.readEasyFSEntry(e)
+			}
+		}
+	}
 	name := c.cartridgeName
 	if name == "" {
 		name = filepath.Base(c.filename)

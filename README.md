@@ -88,18 +88,16 @@ rdt -h | --help
 rdt terminal
 
 rdt workbench.adf
-rdt workbench.adf ls
-rdt dos.img ls DOS
+rdt dos.img DOS
 rdt workbench.adf dump
 rdt dos33.dsk boot
 rdt dos33.dsk boot -d
 rdt workbench.adf cat Clock
 ```
 
-`ls` prints the disk image format (`Format:`), the disk label (`Label:`), and the recursive long file listing (`Contents:`).
-Running `rdt` with just a file (and optionally a directory) is the same as `rdt <file> ls [<dir>]`.
-An optional directory argument limits the listing to files inside that subdirectory, on formats with subdirectories (Amiga,
-IBM PC, C64 D81 / DFI).
+Running `rdt <file>` prints the disk image format (`Format:`), the disk label (`Label:`), and the recursive long file listing (`Contents:`).
+An optional directory argument (`rdt <file> <dir>`) limits the listing to files inside that subdirectory, on formats with subdirectories (Amiga,
+IBM PC, C64 D81 / DFI). Passing a file path (`rdt <file> <path>`) analyzes the embedded file instead.
 The listing has `Type`, `Modified`, `Size` and `Name` columns. For Apple II (DOS 3.x) and C64 disks, an
 extra `Native` column shows the file name as the original computer displayed it, using Unicode and ANSI styling:
 

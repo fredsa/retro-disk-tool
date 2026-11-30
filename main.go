@@ -23,17 +23,11 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  rdt -v | --version")
 	fmt.Fprintln(w, "  rdt -h | --help")
 	fmt.Fprintln(w, "  rdt terminal")
-	fmt.Fprintln(w, "  rdt <file> [<dir>]                (same as rdt <file> ls [<dir>])")
+	fmt.Fprintln(w, "  rdt <file> [<dir>]                (list contents)")
 	fmt.Fprintln(w, "  rdt <file> <path> [cmd ...]       (analyze a file inside <file>)")
-	fmt.Fprintln(w, "  rdt <file> ls [<dir>]")
 	fmt.Fprintln(w, "  rdt <file> dump")
 	fmt.Fprintln(w, "  rdt <file> boot [-d]")
 	fmt.Fprintln(w, "  rdt <file> cat <path>")
-}
-
-func printLsHelp(w io.Writer) {
-	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  rdt <file> ls [<dir>]")
 }
 
 func printDumpHelp(w io.Writer) {
@@ -158,20 +152,7 @@ func listRecursive(dl disk.DirLister, dir string, entries []disk.Entry, depth in
 	return out, nil
 }
 
-func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
-	lsFlags := flag.NewFlagSet("ls", flag.ContinueOnError)
-	lsFlags.SetOutput(stderr)
-	lsFlags.Usage = func() {
-		printLsHelp(stderr)
-	}
-	if err := lsFlags.Parse(args); err != nil {
-		return 1
-	}
-	if lsFlags.NArg() > 1 {
-		printLsHelp(stderr)
-		return 1
-	}
-
+func runLs(diskPath, dirPath string, stdout, stderr io.Writer) int {
 	f, err := os.Open(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
@@ -191,8 +172,7 @@ func runLs(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	dirPath := strings.Trim(lsFlags.Arg(0), `/\`)
-	return lsReader(reader, diskPath, dirPath, stdout, stderr)
+	return lsReader(reader, diskPath, strings.Trim(dirPath, `/\`), stdout, stderr)
 }
 
 func lsReader(reader disk.Reader, diskPath, dirPath string, stdout, stderr io.Writer) int {
@@ -579,7 +559,7 @@ func runEmbedded(diskPath, innerPath string, rest []string, stdout, stderr io.Wr
 	if len(rest) == 0 {
 		if dl, ok := parent.(disk.DirLister); ok {
 			if _, derr := dl.ListDir(strings.Trim(innerPath, `/\`)); derr == nil {
-				return runLs(diskPath, []string{innerPath}, stdout, stderr)
+				return runLs(diskPath, innerPath, stdout, stderr)
 			}
 		}
 	}
@@ -588,7 +568,7 @@ func runEmbedded(diskPath, innerPath string, rest []string, stdout, stderr io.Wr
 	if err != nil {
 		// Fall back to runLs so directory errors are reported consistently.
 		if len(rest) == 0 {
-			return runLs(diskPath, []string{innerPath}, stdout, stderr)
+			return runLs(diskPath, innerPath, stdout, stderr)
 		}
 		fmt.Fprintf(stderr, "Error reading %q in %q: %v\n", innerPath, diskPath, err)
 		return 1
@@ -604,12 +584,6 @@ func runEmbedded(diskPath, innerPath string, rest []string, stdout, stderr io.Wr
 		return lsReader(inner, innerPath, "", stdout, stderr)
 	}
 	switch rest[0] {
-	case "ls":
-		dirPath := ""
-		if len(rest) > 1 {
-			dirPath = strings.Trim(rest[1], `/\`)
-		}
-		return lsReader(inner, innerPath, dirPath, stdout, stderr)
 	case "dump":
 		if err := inner.Dump(stdout); err != nil {
 			fmt.Fprintf(stderr, "Error dumping %q: %v\n", innerPath, err)
@@ -675,12 +649,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	diskPath := args[0]
 	rest := args[1:]
 	if len(rest) == 0 {
-		return runLs(diskPath, nil, stdout, stderr)
+		return runLs(diskPath, "", stdout, stderr)
 	}
 
 	switch rest[0] {
-	case "ls":
-		return runLs(diskPath, rest[1:], stdout, stderr)
 	case "dump":
 		return runDump(diskPath, rest[1:], stdout, stderr)
 	case "boot":

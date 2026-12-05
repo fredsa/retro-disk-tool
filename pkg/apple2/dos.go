@@ -345,6 +345,54 @@ func (d *DOSDisk) ReadFile(targetName string) ([]byte, error) {
 	return nil, fmt.Errorf("file %q not found", targetName)
 }
 
+// HelloProgram returns the greeting/startup program name stored in the Apple DOS
+// image on Track 1, or "" if absent.
+//   - DOS 3.3 (16-sector): Track 1, Sector 9, offset $75 (30 bytes, $9D75)
+//   - DOS 3.2 (13-sector): Track 1, Sector 6, offset $75 (30 bytes, $9D75)
+//   - DOS 3.1 (13-sector): Track 1, Sector 11, offset $B8 (30 bytes)
+func (d *DOSDisk) HelloProgram() string {
+	vtoc, err := d.readSector(17, 0)
+	if err != nil {
+		return ""
+	}
+	var sec []byte
+	var off int
+	switch {
+	case d.sectorsPerTrack == 16 && vtoc[3] == 3:
+		sec, err = d.readSector(1, 9)
+		off = 0x75
+	case d.sectorsPerTrack == 13 && vtoc[3] == 2:
+		// DOS 3.2 (13-sector): Track 1, Sector 12, offset $75 (30 bytes)
+		sec, err = d.readSector(1, 12)
+		off = 0x75
+	case d.sectorsPerTrack == 13 && vtoc[3] == 1:
+		sec, err = d.readSector(1, 11)
+		off = 0xB8
+	default:
+		return ""
+	}
+	if err != nil || off+30 > len(sec) {
+		return ""
+	}
+	raw := sec[off : off+30]
+	// Valid DOS greeting program names are 30 bytes, padded with $A0 (high-bit space),
+	// and non-blank.
+	if raw[29] != 0xA0 {
+		return ""
+	}
+	hasNonBlank := false
+	for _, b := range raw {
+		if b != 0x00 && b != 0xA0 && b != 0x20 {
+			hasNonBlank = true
+			break
+		}
+	}
+	if !hasNonBlank {
+		return ""
+	}
+	return DecodeAppleBytes(raw)
+}
+
 func (d *DOSDisk) Dump(w io.Writer) error {
 	vtoc, err := d.readSector(17, 0)
 	if err != nil {
@@ -355,6 +403,9 @@ func (d *DOSDisk) Dump(w io.Writer) error {
 
 	fmt.Fprintf(w, "Apple II DOS 3.%d Disk Image (%d-sector) Dump\n", dosVer, d.sectorsPerTrack)
 	fmt.Fprintf(w, "  Disk Volume: %d\n", volNum)
+	if hello := d.HelloProgram(); hello != "" {
+		fmt.Fprintf(w, "  Hello Program: %q\n", hello)
+	}
 	fmt.Fprintf(w, "  Total Tracks: 35, Sectors/Track: %d, Total Sectors: %d (%d bytes)\n",
 		d.sectorsPerTrack, 35*d.sectorsPerTrack, 35*d.sectorsPerTrack*256)
 
@@ -530,6 +581,10 @@ func (d *DOSDisk) Format() *util.FormatInfo {
 	if vtoc, err := d.readSector(17, 0); err == nil {
 		fsName = fmt.Sprintf("Apple DOS 3.%d", vtoc[3])
 	}
+	comment := ""
+	if hello := d.HelloProgram(); hello != "" {
+		comment = fmt.Sprintf("Hello program: %q", hello)
+	}
 	return &util.FormatInfo{
 		Platform:   "Apple II",
 		Filesystem: fsName,
@@ -537,5 +592,6 @@ func (d *DOSDisk) Format() *util.FormatInfo {
 		Heads:      1,
 		Sectors:    strconv.Itoa(d.sectorsPerTrack),
 		SectorSize: 256,
+		Comment:    comment,
 	}
 }

@@ -61,6 +61,7 @@ func (d *DOSDisk) List() ([]DiskEntry, error) {
 	var entries []DiskEntry
 	visited := make(map[string]bool)
 
+catalogLoop:
 	for catTrack != 0 {
 		key := fmt.Sprintf("%d/%d", catTrack, catSector)
 		if visited[key] {
@@ -82,13 +83,13 @@ func (d *DOSDisk) List() ([]DiskEntry, error) {
 			tsTrack := int(entry[0])
 			tsSector := int(entry[1])
 			if tsTrack == 0x00 {
-				// Unused (0x00) entry
-				continue
+				// Never-used entry (0x00): end of catalog (DOS 3.3 BEQ DONE).
+				break catalogLoop
 			}
 
 			deleted := false
 			nameBytes := entry[3:33]
-			if tsTrack == 0xFF || entry[32] < 35 {
+			if tsTrack == 0xFF {
 				// Deleted entry: DOS copies the original first T/S list track
 				// into the last byte of the filename (entry[32]) and sets
 				// entry[0] to 0xFF.
@@ -293,6 +294,7 @@ func (d *DOSDisk) ReadFile(targetName string) ([]byte, error) {
 	}
 	var fallback *deletedCandidate
 
+readLoop:
 	for catTrack != 0 {
 		key := fmt.Sprintf("%d/%d", catTrack, catSector)
 		if visited[key] {
@@ -313,13 +315,13 @@ func (d *DOSDisk) ReadFile(targetName string) ([]byte, error) {
 			tsTrack := int(entry[0])
 			tsSector := int(entry[1])
 			if tsTrack == 0x00 {
-				continue
+				break readLoop
 			}
 
 			fileType := entry[2] & 0x7F
 			sectors := int(binary.LittleEndian.Uint16(entry[33:35]))
 
-			if tsTrack == 0xFF || entry[32] < 35 {
+			if tsTrack == 0xFF {
 				name := DecodeAppleBytes(entry[3:32])
 				if fallback == nil && strings.ToLower(name) == targetLower {
 					fallback = &deletedCandidate{

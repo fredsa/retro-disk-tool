@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -67,6 +68,31 @@ func formatLabel(name string) string {
 		return fmt.Sprintf("%q", name)
 	}
 	return name
+}
+
+// msysPathToWindows converts a Git Bash / MSYS2 drive path like "/c/Users/..."
+// to "C:/Users/..." so Windows os.Open can open it when MSYS2 path conversion
+// does not rewrite the argument (e.g. filenames containing quotes).
+func msysPathToWindows(p string) (string, bool) {
+	if len(p) >= 3 && p[0] == '/' && p[2] == '/' {
+		drive := p[1]
+		if (drive >= 'a' && drive <= 'z') || (drive >= 'A' && drive <= 'Z') {
+			return strings.ToUpper(string(drive)) + ":" + p[2:], true
+		}
+	}
+	return "", false
+}
+
+func openHostFile(path string) (*os.File, error) {
+	f, err := os.Open(path)
+	if err != nil && runtime.GOOS == "windows" {
+		if winPath, ok := msysPathToWindows(path); ok {
+			if wf, werr := os.Open(winPath); werr == nil {
+				return wf, nil
+			}
+		}
+	}
+	return f, err
 }
 
 // nativeDiffers reports whether an entry's platform specific name rendering
@@ -153,7 +179,7 @@ func listRecursive(dl disk.DirLister, dir string, entries []disk.Entry, depth in
 }
 
 func runLs(diskPath, dirPath string, stdout, stderr io.Writer) int {
-	f, err := os.Open(diskPath)
+	f, err := openHostFile(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
 		return 1
@@ -395,7 +421,7 @@ func runDump(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	f, err := os.Open(diskPath)
+	f, err := openHostFile(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening file %q: %v\n", diskPath, err)
 		return 1
@@ -437,7 +463,7 @@ func runBoot(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	f, err := os.Open(diskPath)
+	f, err := openHostFile(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening file %q: %v\n", diskPath, err)
 		return 1
@@ -487,7 +513,7 @@ func runCat(diskPath string, args []string, stdout, stderr io.Writer) int {
 
 	filePath := catFlags.Arg(0)
 
-	f, err := os.Open(diskPath)
+	f, err := openHostFile(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening file %q: %v\n", diskPath, err)
 		return 1
@@ -536,7 +562,7 @@ func openEmbedded(parent disk.Reader, name string, data []byte) (disk.Reader, er
 }
 
 func runEmbedded(diskPath, innerPath string, rest []string, stdout, stderr io.Writer) int {
-	f, err := os.Open(diskPath)
+	f, err := openHostFile(diskPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
 		return 1

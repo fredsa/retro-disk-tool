@@ -734,4 +734,25 @@ func TestRunEmbedded(t *testing.T) {
 	}
 }
 
+func TestMSYSPathToWindows(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"/c/Users/fredsa/Downloads/cr' .dsk", "C:/Users/fredsa/Downloads/cr' .dsk", true},
+		{"/D/images/test.d64", "D:/images/test.d64", true},
+		{"C:/Users/fredsa/test.dsk", "", false},
+		{"/usr/local/bin", "", false},
+		{"images/apple/dos33.dsk", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := msysPathToWindows(tt.in)
+		if ok != tt.ok || got != tt.want {
+			t.Errorf("msysPathToWindows(%q) = (%q, %v), want (%q, %v)", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+
 

@@ -754,5 +754,112 @@ func TestMSYSPathToWindows(t *testing.T) {
 	}
 }
 
+func TestRunCreateAndAddADF(t *testing.T) {
+	tmp := t.TempDir()
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWD)
+
+	// Create test input files: bar, boo/baz, and a large file (>72 OFS blocks = >35136 bytes).
+	if err := os.WriteFile("bar", []byte("hello bar\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll("boo", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("boo/baz", []byte("hello baz\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	large := bytes.Repeat([]byte("ABCDEFGH"), 6000) // 48,000 bytes (> 72 OFS blocks)
+	if err := os.WriteFile("large.bin", large, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Shortcut: rdt foo.adf create bar boo/baz
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"foo.adf", "create", "bar", "boo/baz"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("create foo.adf = %d (stderr: %s)", code, stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"foo.adf"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("ls foo.adf = %d (stderr: %s)", code, stderr.String())
+	}
+	for _, want := range []string{"\"bar\"", "\"boo/\"", "\"boo/baz\""} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("foo.adf listing missing %s:\n%s", want, stdout.String())
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"foo.adf", "cat", "boo/baz"}, &stdout, &stderr); code != 0 || stdout.String() != "hello baz\n" {
+		t.Errorf("cat boo/baz = %d, %q; want 0, %q", code, stdout.String(), "hello baz\n")
+	}
+
+	// 2. Two-step: rdt two.adf create && rdt two.adf add bar boo/baz && rdt two.adf add large.bin
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf", "create"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("create two.adf = %d (stderr: %s)", code, stderr.String())
+	}
+	if code := run([]string{"two.adf", "add", "bar", "boo/baz"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("add bar boo/baz = %d (stderr: %s)", code, stderr.String())
+	}
+	if code := run([]string{"two.adf", "add", "large.bin"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("add large.bin = %d (stderr: %s)", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf", "cat", "large.bin"}, &stdout, &stderr); code != 0 || !bytes.Equal(stdout.Bytes(), large) {
+		t.Errorf("cat large.bin = %d (%d bytes); want 0 (%d bytes)", code, stdout.Len(), len(large))
+	}
+
+	// 3. Atomic out-of-space abort: adding a file that fits + a huge file that doesn't
+	// must abort without adding ANY files to two.adf.
+	if err := os.WriteFile("small.txt", []byte("small"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("huge.bin", make([]byte, 900000), 0644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile("two.adf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf", "add", "small.txt", "huge.bin"}, &stdout, &stderr); code != 1 {
+		t.Fatalf("add overflowing files = %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "not enough space") {
+		t.Errorf("stderr = %q, want 'not enough space'", stderr.String())
+	}
+	after, err := os.ReadFile("two.adf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Errorf("two.adf was modified despite out-of-space abort")
+	}
+
+	// 4. Out-of-space on create must not create the file.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"fail.adf", "create", "small.txt", "huge.bin"}, &stdout, &stderr); code != 1 {
+		t.Fatalf("create overflowing = %d, want 1", code)
+	}
+	if _, err := os.Stat("fail.adf"); !os.IsNotExist(err) {
+		t.Errorf("fail.adf should not exist after out-of-space abort")
+	}
+}
+
+
 
 

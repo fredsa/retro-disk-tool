@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/adf"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/disk"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/terminal"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/util"
@@ -29,6 +31,18 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  rdt <file> dump")
 	fmt.Fprintln(w, "  rdt <file> boot [-d]")
 	fmt.Fprintln(w, "  rdt <file> cat <path>")
+	fmt.Fprintln(w, "  rdt <file> create [<path> ...]")
+	fmt.Fprintln(w, "  rdt <file> add <path> [<path> ...]")
+}
+
+func printCreateHelp(w io.Writer) {
+	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  rdt <file> create [<path> ...]")
+}
+
+func printAddHelp(w io.Writer) {
+	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  rdt <file> add <path> [<path> ...]")
 }
 
 func printDumpHelp(w io.Writer) {
@@ -648,6 +662,143 @@ func runEmbedded(diskPath, innerPath string, rest []string, stdout, stderr io.Wr
 	}
 }
 
+func collectHostFiles(paths []string) ([]adf.FileToAdd, error) {
+	var files []adf.FileToAdd
+	for _, p := range paths {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return nil, fmt.Errorf("failed to stat %q: %w", p, err)
+		}
+		if fi.IsDir() {
+			err = filepath.Walk(p, func(cur string, info os.FileInfo, werr error) error {
+				if werr != nil {
+					return werr
+				}
+				if info.IsDir() {
+					return nil
+				}
+				data, err := os.ReadFile(cur)
+				if err != nil {
+					return err
+				}
+				rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(cur)), "./")
+				files = append(files, adf.FileToAdd{
+					Path:    rel,
+					Data:    data,
+					ModTime: info.ModTime(),
+				})
+				return nil
+			})
+			if err != nil {
+				return nil, fmt.Errorf("failed reading directory %q: %w", p, err)
+			}
+			continue
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("failed reading %q: %w", p, err)
+		}
+		rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "./")
+		files = append(files, adf.FileToAdd{
+			Path:    rel,
+			Data:    data,
+			ModTime: fi.ModTime(),
+		})
+	}
+	return files, nil
+}
+
+func runCreate(diskPath string, args []string, stdout, stderr io.Writer) int {
+	createFlags := flag.NewFlagSet("create", flag.ContinueOnError)
+	createFlags.SetOutput(stderr)
+	createFlags.Usage = func() {
+		printCreateHelp(stderr)
+	}
+	if err := createFlags.Parse(args); err != nil {
+		return 1
+	}
+
+	if strings.ToLower(filepath.Ext(diskPath)) != ".adf" {
+		fmt.Fprintf(stderr, "Error creating %q: create is currently only supported for .adf images\n", diskPath)
+		return 1
+	}
+
+	files, err := collectHostFiles(createFlags.Args())
+	if err != nil {
+		fmt.Fprintf(stderr, "Error reading input files: %v\n", err)
+		return 1
+	}
+
+	base := filepath.Base(diskPath)
+	volName := strings.TrimSuffix(base, filepath.Ext(base))
+	fs := adf.Create(volName, false)
+	if err := fs.AddFiles(files); err != nil {
+		fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+		return 1
+	}
+
+	if err := os.WriteFile(diskPath, fs.Bytes(), 0644); err != nil {
+		fmt.Fprintf(stderr, "Error writing %q: %v\n", diskPath, err)
+		return 1
+	}
+	return 0
+}
+
+func runAdd(diskPath string, args []string, stdout, stderr io.Writer) int {
+	addFlags := flag.NewFlagSet("add", flag.ContinueOnError)
+	addFlags.SetOutput(stderr)
+	addFlags.Usage = func() {
+		printAddHelp(stderr)
+	}
+	if err := addFlags.Parse(args); err != nil {
+		return 1
+	}
+	if addFlags.NArg() == 0 {
+		printAddHelp(stderr)
+		return 1
+	}
+
+	if strings.ToLower(filepath.Ext(diskPath)) != ".adf" {
+		fmt.Fprintf(stderr, "Error modifying %q: add is currently only supported for .adf images\n", diskPath)
+		return 1
+	}
+
+	f, err := openHostFile(diskPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
+		return 1
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		fmt.Fprintf(stderr, "Error getting file info for %q: %v\n", diskPath, err)
+		return 1
+	}
+	fs, err := adf.Open(f, fi.Size())
+	f.Close()
+	if err != nil {
+		fmt.Fprintf(stderr, "Error reading disk image %q: %v\n", diskPath, err)
+		return 1
+	}
+
+	files, err := collectHostFiles(addFlags.Args())
+	if err != nil {
+		fmt.Fprintf(stderr, "Error reading input files: %v\n", err)
+		return 1
+	}
+
+	if err := fs.AddFiles(files); err != nil {
+		fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+		return 1
+	}
+
+	if err := os.WriteFile(diskPath, fs.Bytes(), 0644); err != nil {
+		fmt.Fprintf(stderr, "Error writing %q: %v\n", diskPath, err)
+		return 1
+	}
+	return 0
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printHelp(stderr)
@@ -685,6 +836,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runBoot(diskPath, rest[1:], stdout, stderr)
 	case "cat":
 		return runCat(diskPath, rest[1:], stdout, stderr)
+	case "create":
+		return runCreate(diskPath, rest[1:], stdout, stderr)
+	case "add":
+		return runAdd(diskPath, rest[1:], stdout, stderr)
 	default:
 		if !strings.HasPrefix(rest[0], "-") {
 			return runEmbedded(diskPath, rest[0], rest[1:], stdout, stderr)

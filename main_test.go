@@ -896,6 +896,30 @@ func TestRunCreateAndAddADF(t *testing.T) {
 			t.Errorf("two.adf still contains removed %s:\n%s", gone, stdout.String())
 		}
 	}
+
+	// 7. mv: rename file in root and verify contents are preserved.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf", "mv", "bar", "renamed.txt"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("mv bar renamed.txt = %d (stderr: %s)", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf", "cat", "renamed.txt"}, &stdout, &stderr); code != 0 || stdout.String() != "hello bar\n" {
+		t.Errorf("cat renamed.txt = %d, %q; want 0, %q", code, stdout.String(), "hello bar\n")
+	}
+
+	// 8. mv: move file into existing directory on foo.adf.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"foo.adf", "mv", "bar", "boo"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("mv bar boo = %d (stderr: %s)", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"foo.adf", "cat", "boo/bar"}, &stdout, &stderr); code != 0 || stdout.String() != "hello bar\n" {
+		t.Errorf("cat boo/bar = %d, %q; want 0, %q", code, stdout.String(), "hello bar\n")
+	}
 }
 
 

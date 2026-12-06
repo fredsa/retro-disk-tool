@@ -657,3 +657,95 @@ func (fs *FileSystem) RemoveFiles(paths []string) error {
 	return nil
 }
 
+// Rename moves or renames a file or directory from srcPath to dstPath.
+// If dstPath is an existing directory, srcPath is moved into it keeping its name.
+func (fs *FileSystem) Rename(srcPath, dstPath string) error {
+	srcParts, err := cleanADFPath(srcPath)
+	if err != nil {
+		return fmt.Errorf("invalid source path %q: %w", srcPath, err)
+	}
+	dstParts, err := cleanADFPath(dstPath)
+	if err != nil {
+		return fmt.Errorf("invalid destination path %q: %w", dstPath, err)
+	}
+
+	// Resolve source parent and entry.
+	srcParent := fs.rootBlock()
+	for i := 0; i < len(srcParts)-1; i++ {
+		child, isDir, err := fs.findChild(srcParent, srcParts[i])
+		if err != nil {
+			return err
+		}
+		if child == 0 || !isDir {
+			return fmt.Errorf("source path %q not found", srcPath)
+		}
+		srcParent = child
+	}
+	srcName := srcParts[len(srcParts)-1]
+	srcHeader, srcIsDir, err := fs.findChild(srcParent, srcName)
+	if err != nil {
+		return err
+	}
+	if srcHeader == 0 {
+		return fmt.Errorf("source path %q not found", srcPath)
+	}
+
+	// Resolve destination parent and target name.
+	dstParent := fs.rootBlock()
+	for i := 0; i < len(dstParts)-1; i++ {
+		child, isDir, err := fs.findChild(dstParent, dstParts[i])
+		if err != nil {
+			return err
+		}
+		if child == 0 || !isDir {
+			return fmt.Errorf("destination directory %q not found", strings.Join(dstParts[:i+1], "/"))
+		}
+		if srcIsDir && child == srcHeader {
+			return fmt.Errorf("cannot move directory %q into itself", srcPath)
+		}
+		dstParent = child
+	}
+	dstName := dstParts[len(dstParts)-1]
+	existing, existingIsDir, err := fs.findChild(dstParent, dstName)
+	if err != nil {
+		return err
+	}
+	if existing != 0 {
+		if existing == srcHeader && dstName == srcName {
+			return nil // no-op
+		}
+		if existingIsDir {
+			if srcIsDir && existing == srcHeader {
+				return fmt.Errorf("cannot move directory %q into itself", srcPath)
+			}
+			dstParent = existing
+			dstName = srcName
+			if dup, _, err := fs.findChild(dstParent, dstName); err != nil {
+				return err
+			} else if dup != 0 {
+				return fmt.Errorf("destination %q already exists", dstPath+"/"+dstName)
+			}
+		} else if existing != srcHeader {
+			return fmt.Errorf("destination %q already exists", dstPath)
+		}
+	}
+
+	// Unlink from source parent, update header, and link into destination parent.
+	if err := fs.unlinkEntry(srcParent, srcHeader, srcName); err != nil {
+		return err
+	}
+	blk := fs.block(srcHeader)
+	putU32(blk, 496, 0) // clear old hash chain pointer before re-linking
+	setAmigaName(blk, dstName)
+	putU32(blk, 500, dstParent)
+	setAmigaTimestamp(blk, 420, time.Now().UTC())
+	fs.linkEntry(dstParent, srcHeader, dstName)
+	updateBlockChecksum(blk)
+
+	root := fs.block(fs.rootBlock())
+	setAmigaTimestamp(root, 472, time.Now().UTC())
+	updateBlockChecksum(root)
+	return nil
+}
+
+

@@ -920,6 +920,26 @@ func TestRunCreateAndAddADF(t *testing.T) {
 	if code := run([]string{"foo.adf", "cat", "boo/bar"}, &stdout, &stderr); code != 0 || stdout.String() != "hello bar\n" {
 		t.Errorf("cat boo/bar = %d, %q; want 0, %q", code, stdout.String(), "hello bar\n")
 	}
+
+	// 9. rm with RE2 regex: remove all files under boo/ matching "boo/b.*".
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"foo.adf", "rm", "boo/b.*"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("rm boo/b.* = %d (stderr: %s)", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"foo.adf"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("ls foo.adf after regex rm = %d (stderr: %s)", code, stderr.String())
+	}
+	for _, gone := range []string{"\"boo/bar\"", "\"boo/baz\""} {
+		if strings.Contains(stdout.String(), gone) {
+			t.Errorf("foo.adf still contains regex-removed %s:\n%s", gone, stdout.String())
+		}
+	}
+	if !strings.Contains(stdout.String(), "\"boo/\"") {
+		t.Errorf("foo.adf should still contain empty directory boo/:\n%s", stdout.String())
+	}
 }
 
 

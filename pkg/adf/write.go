@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -585,43 +586,69 @@ func (fs *FileSystem) removeTree(parent, header uint32, name string, isDir bool)
 	return nil
 }
 
-// RemoveFiles removes all specified paths (files or directories) from the ADF
-// image. If any path is invalid or does not exist, it returns an error without
+func (fs *FileSystem) collectAllPaths(dir uint32, prefix string, depth int) ([]string, error) {
+	if depth > 32 {
+		return nil, fmt.Errorf("directory nesting too deep")
+	}
+	entries, err := fs.readDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		p := e.Name
+		if prefix != "" {
+			p = prefix + "/" + e.Name
+		}
+		out = append(out, p)
+		if e.IsDir {
+			sub, err := fs.collectAllPaths(e.header, p, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sub...)
+		}
+	}
+	return out, nil
+}
+
+// RemoveFiles removes all files or directories matching any of the given RE2
+// regular expression patterns (anchored to the full relative path). If any
+// pattern is invalid or matches no entries, it returns an error without
 // modifying the image.
-func (fs *FileSystem) RemoveFiles(paths []string) error {
-	if len(paths) == 0 {
+func (fs *FileSystem) RemoveFiles(patterns []string) error {
+	if len(patterns) == 0 {
 		return nil
 	}
-	parsed := make([][]string, 0, len(paths))
-	for _, p := range paths {
-		parts, err := cleanADFPath(p)
-		if err != nil {
-			return fmt.Errorf("invalid path %q: %w", p, err)
-		}
-		// Pre-flight check that the path exists.
-		curDir := fs.rootBlock()
-		for i := 0; i < len(parts)-1; i++ {
-			child, isDir, err := fs.findChild(curDir, parts[i])
-			if err != nil {
-				return err
-			}
-			if child == 0 || !isDir {
-				return fmt.Errorf("path %q not found", p)
-			}
-			curDir = child
-		}
-		child, _, err := fs.findChild(curDir, parts[len(parts)-1])
-		if err != nil {
-			return err
-		}
-		if child == 0 {
-			return fmt.Errorf("path %q not found", p)
-		}
-		parsed = append(parsed, parts)
+	allPaths, err := fs.collectAllPaths(fs.rootBlock(), "", 0)
+	if err != nil {
+		return err
 	}
 
-	// Remove each path (re-resolving in case an earlier path already removed a parent dir).
-	for _, parts := range parsed {
+	var matched [][]string
+	seen := make(map[string]bool)
+	for _, pat := range patterns {
+		re, err := regexp.Compile("^(?:" + pat + ")$")
+		if err != nil {
+			return fmt.Errorf("invalid regex %q: %w", pat, err)
+		}
+		hits := 0
+		for _, p := range allPaths {
+			if re.MatchString(p) {
+				hits++
+				if !seen[p] {
+					seen[p] = true
+					matched = append(matched, strings.Split(p, "/"))
+				}
+			}
+		}
+		if hits == 0 {
+			return fmt.Errorf("no files matching %q", pat)
+		}
+	}
+
+	// Remove each matched path (re-resolving in case an earlier path already removed a parent dir).
+	for _, parts := range matched {
 		curDir := fs.rootBlock()
 		found := true
 		for i := 0; i < len(parts)-1; i++ {

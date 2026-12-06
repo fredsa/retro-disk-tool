@@ -848,7 +848,8 @@ func runRm(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if err := fs.RemoveFiles(rmFlags.Args()); err != nil {
+	removed, err := fs.RemoveFiles(rmFlags.Args())
+	if err != nil {
 		fmt.Fprintf(stderr, "Error removing files from %q: %v\n", diskPath, err)
 		return 1
 	}
@@ -856,6 +857,9 @@ func runRm(diskPath string, args []string, stdout, stderr io.Writer) int {
 	if err := os.WriteFile(diskPath, fs.Bytes(), 0644); err != nil {
 		fmt.Fprintf(stderr, "Error writing %q: %v\n", diskPath, err)
 		return 1
+	}
+	for _, p := range removed {
+		fmt.Fprintln(stdout, p)
 	}
 	return 0
 }

@@ -613,16 +613,16 @@ func (fs *FileSystem) collectAllPaths(dir uint32, prefix string, depth int) ([]s
 }
 
 // RemoveFiles removes all files or directories matching any of the given RE2
-// regular expression patterns (anchored to the full relative path). If any
-// pattern is invalid or matches no entries, it returns an error without
-// modifying the image.
-func (fs *FileSystem) RemoveFiles(patterns []string) error {
+// regular expression patterns (anchored to the full relative path), returning
+// the list of removed paths. If any pattern is invalid or matches no entries,
+// it returns an error without modifying the image.
+func (fs *FileSystem) RemoveFiles(patterns []string) ([]string, error) {
 	if len(patterns) == 0 {
-		return nil
+		return nil, nil
 	}
 	allPaths, err := fs.collectAllPaths(fs.rootBlock(), "", 0)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var matched [][]string
@@ -630,7 +630,7 @@ func (fs *FileSystem) RemoveFiles(patterns []string) error {
 	for _, pat := range patterns {
 		re, err := regexp.Compile("^(?:" + pat + ")$")
 		if err != nil {
-			return fmt.Errorf("invalid regex %q: %w", pat, err)
+			return nil, fmt.Errorf("invalid regex %q: %w", pat, err)
 		}
 		hits := 0
 		for _, p := range allPaths {
@@ -643,18 +643,19 @@ func (fs *FileSystem) RemoveFiles(patterns []string) error {
 			}
 		}
 		if hits == 0 {
-			return fmt.Errorf("no files matching %q", pat)
+			return nil, fmt.Errorf("no files matching %q", pat)
 		}
 	}
 
 	// Remove each matched path (re-resolving in case an earlier path already removed a parent dir).
+	var removed []string
 	for _, parts := range matched {
 		curDir := fs.rootBlock()
 		found := true
 		for i := 0; i < len(parts)-1; i++ {
 			child, isDir, err := fs.findChild(curDir, parts[i])
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if child == 0 || !isDir {
 				found = false
@@ -668,20 +669,25 @@ func (fs *FileSystem) RemoveFiles(patterns []string) error {
 		name := parts[len(parts)-1]
 		child, isDir, err := fs.findChild(curDir, name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if child == 0 {
 			continue
 		}
 		if err := fs.removeTree(curDir, child, name, isDir); err != nil {
-			return err
+			return nil, err
 		}
+		p := strings.Join(parts, "/")
+		if isDir {
+			p += "/"
+		}
+		removed = append(removed, p)
 	}
 
 	root := fs.block(fs.rootBlock())
 	setAmigaTimestamp(root, 472, time.Now().UTC())
 	updateBlockChecksum(root)
-	return nil
+	return removed, nil
 }
 
 // Rename moves or renames a file or directory from srcPath to dstPath.

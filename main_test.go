@@ -927,6 +927,9 @@ func TestRunCreateAndAddADF(t *testing.T) {
 	if code := run([]string{"foo.adf", "rm", "boo/b.*"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("rm boo/b.* = %d (stderr: %s)", code, stderr.String())
 	}
+	if !strings.Contains(stdout.String(), "boo/bar\n") || !strings.Contains(stdout.String(), "boo/baz\n") {
+		t.Errorf("rm stdout = %q, want boo/bar and boo/baz on separate lines", stdout.String())
+	}
 	stdout.Reset()
 	stderr.Reset()
 	if code := run([]string{"foo.adf"}, &stdout, &stderr); code != 0 {

@@ -363,9 +363,64 @@ func (fs *FileSystem) dumpDir(w io.Writer, dir uint32, prefix string, depth int)
 	}
 }
 
+// bootBlockChecksum computes the Amiga 1's-complement checksum over blocks 0-1.
+func bootBlockChecksum(data []byte) uint32 {
+	var sum uint32
+	for i := 0; i < 2*SectorSize; i += 4 {
+		if i == 4 {
+			continue
+		}
+		prev := sum
+		sum += binary.BigEndian.Uint32(data[i:])
+		if sum < prev {
+			sum++
+		}
+	}
+	return ^sum
+}
+
+// HasBootBlock reports whether the ADF has executable bootblock code with a
+// valid AmigaDOS bootblock checksum.
+func (fs *FileSystem) HasBootBlock() bool {
+	if len(fs.data) < 2*SectorSize {
+		return false
+	}
+	hasCode := false
+	for _, b := range fs.data[12 : 2*SectorSize] {
+		if b != 0 {
+			hasCode = true
+			break
+		}
+	}
+	return hasCode && u32(fs.data, 4) == bootBlockChecksum(fs.data)
+}
+
+// BootStatus returns a human-readable description of the bootblock status.
+func (fs *FileSystem) BootStatus() string {
+	if len(fs.data) < 2*SectorSize {
+		return "not bootable"
+	}
+	hasCode := false
+	for _, b := range fs.data[12 : 2*SectorSize] {
+		if b != 0 {
+			hasCode = true
+			break
+		}
+	}
+	if !hasCode {
+		return "not bootable"
+	}
+	if u32(fs.data, 4) == bootBlockChecksum(fs.data) {
+		return "bootable"
+	}
+	return "not bootable (invalid bootblock checksum)"
+}
+
 func (fs *FileSystem) Dump(w io.Writer) error {
 	fmt.Fprintf(w, "Amiga ADF Disk Image Dump\n")
 	fmt.Fprintf(w, "  DOS Type: %q (0x%08x), %s\n", string(fs.data[0:4]), u32(fs.data, 0), fs.Format().Filesystem)
+	fmt.Fprintf(w, "  Boot Block: %s (checksum 0x%08x, valid=%v)\n",
+		fs.BootStatus(), u32(fs.data, 4), u32(fs.data, 4) == bootBlockChecksum(fs.data))
 	fmt.Fprintf(w, "  Total size: %d bytes (%d sectors of %d bytes)\n", len(fs.data), fs.sectors, SectorSize)
 	fmt.Fprintf(w, "  Disk Name: %q\n", fs.DiskName())
 	fmt.Fprintf(w, "  Root Block: sector %d\n", fs.rootBlock())
@@ -412,5 +467,6 @@ func (fs *FileSystem) Format() *util.FormatInfo {
 		Heads:      2,
 		Sectors:    sectors,
 		SectorSize: SectorSize,
+		Comment:    "Boot sector: " + fs.BootStatus(),
 	}
 }

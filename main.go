@@ -33,6 +33,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  rdt <file> cat <path>")
 	fmt.Fprintln(w, "  rdt <file> create [<path> ...]")
 	fmt.Fprintln(w, "  rdt <file> add <path> [<path> ...]")
+	fmt.Fprintln(w, "  rdt <file> rm <path> [<path> ...]")
 }
 
 func printCreateHelp(w io.Writer) {
@@ -43,6 +44,11 @@ func printCreateHelp(w io.Writer) {
 func printAddHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  rdt <file> add <path> [<path> ...]")
+}
+
+func printRmHelp(w io.Writer) {
+	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  rdt <file> rm <path> [<path> ...]")
 }
 
 func printDumpHelp(w io.Writer) {
@@ -799,6 +805,55 @@ func runAdd(diskPath string, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func runRm(diskPath string, args []string, stdout, stderr io.Writer) int {
+	rmFlags := flag.NewFlagSet("rm", flag.ContinueOnError)
+	rmFlags.SetOutput(stderr)
+	rmFlags.Usage = func() {
+		printRmHelp(stderr)
+	}
+	if err := rmFlags.Parse(args); err != nil {
+		return 1
+	}
+	if rmFlags.NArg() == 0 {
+		printRmHelp(stderr)
+		return 1
+	}
+
+	if strings.ToLower(filepath.Ext(diskPath)) != ".adf" {
+		fmt.Fprintf(stderr, "Error modifying %q: rm is currently only supported for .adf images\n", diskPath)
+		return 1
+	}
+
+	f, err := openHostFile(diskPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
+		return 1
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		fmt.Fprintf(stderr, "Error getting file info for %q: %v\n", diskPath, err)
+		return 1
+	}
+	fs, err := adf.Open(f, fi.Size())
+	f.Close()
+	if err != nil {
+		fmt.Fprintf(stderr, "Error reading disk image %q: %v\n", diskPath, err)
+		return 1
+	}
+
+	if err := fs.RemoveFiles(rmFlags.Args()); err != nil {
+		fmt.Fprintf(stderr, "Error removing files from %q: %v\n", diskPath, err)
+		return 1
+	}
+
+	if err := os.WriteFile(diskPath, fs.Bytes(), 0644); err != nil {
+		fmt.Fprintf(stderr, "Error writing %q: %v\n", diskPath, err)
+		return 1
+	}
+	return 0
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printHelp(stderr)
@@ -840,6 +895,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCreate(diskPath, rest[1:], stdout, stderr)
 	case "add":
 		return runAdd(diskPath, rest[1:], stdout, stderr)
+	case "rm":
+		return runRm(diskPath, rest[1:], stdout, stderr)
 	default:
 		if !strings.HasPrefix(rest[0], "-") {
 			return runEmbedded(diskPath, rest[0], rest[1:], stdout, stderr)

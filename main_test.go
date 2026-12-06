@@ -858,6 +858,44 @@ func TestRunCreateAndAddADF(t *testing.T) {
 	if _, err := os.Stat("fail.adf"); !os.IsNotExist(err) {
 		t.Errorf("fail.adf should not exist after out-of-space abort")
 	}
+
+	// 5. rm: missing path aborts atomically without modifying two.adf.
+	beforeRm, err := os.ReadFile("two.adf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf", "rm", "bar", "nonexistent"}, &stdout, &stderr); code != 1 {
+		t.Fatalf("rm with nonexistent = %d, want 1", code)
+	}
+	afterRm, err := os.ReadFile("two.adf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(beforeRm, afterRm) {
+		t.Errorf("two.adf was modified despite missing path in rm")
+	}
+
+	// 6. rm: remove file, large file (freeing extension blocks), and directory.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf", "rm", "large.bin", "boo"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("rm large.bin boo = %d (stderr: %s)", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"two.adf"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("ls two.adf after rm = %d (stderr: %s)", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "\"bar\"") {
+		t.Errorf("two.adf missing remaining file bar:\n%s", stdout.String())
+	}
+	for _, gone := range []string{"\"large.bin\"", "\"boo/\"", "\"boo/baz\""} {
+		if strings.Contains(stdout.String(), gone) {
+			t.Errorf("two.adf still contains removed %s:\n%s", gone, stdout.String())
+		}
+	}
 }
 
 

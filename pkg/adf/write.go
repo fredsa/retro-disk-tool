@@ -197,6 +197,26 @@ func (fs *FileSystem) setBlockUsed(n uint32) {
 	updateBitmapChecksum(bm)
 }
 
+func (fs *FileSystem) setBlockFree(n uint32) {
+	if n < 2 || int(n) >= fs.sectors {
+		return
+	}
+	pages := fs.bitmapPages()
+	idx := int(n - 2)
+	pageIdx := idx / (127 * 32)
+	if pageIdx >= len(pages) {
+		return
+	}
+	bm := fs.block(pages[pageIdx])
+	if bm == nil {
+		return
+	}
+	bitInPage := idx % (127 * 32)
+	word := 4 + (bitInPage/32)*4
+	putU32(bm, word, u32(bm, word)|(1<<uint(bitInPage%32)))
+	updateBitmapChecksum(bm)
+}
+
 func (fs *FileSystem) freeBlockCount() int {
 	count := 0
 	for n := uint32(2); int(n) < fs.sectors; n++ {
@@ -486,3 +506,154 @@ func (fs *FileSystem) writeFile(parent uint32, name string, content []byte, modT
 	updateBlockChecksum(hBlk)
 	return nil
 }
+
+func (fs *FileSystem) unlinkEntry(dir, target uint32, name string) error {
+	dirBlk := fs.block(dir)
+	slot := 24 + int(amigaHash(name))*4
+	cur := u32(dirBlk, slot)
+	if cur == target {
+		next := u32(fs.block(target), 496)
+		putU32(dirBlk, slot, next)
+		setAmigaTimestamp(dirBlk, 420, time.Now().UTC())
+		updateBlockChecksum(dirBlk)
+		return nil
+	}
+	visited := make(map[uint32]bool)
+	for cur != 0 && !visited[cur] {
+		visited[cur] = true
+		curBlk := fs.block(cur)
+		if curBlk == nil {
+			break
+		}
+		next := u32(curBlk, 496)
+		if next == target {
+			putU32(curBlk, 496, u32(fs.block(target), 496))
+			updateBlockChecksum(curBlk)
+			setAmigaTimestamp(dirBlk, 420, time.Now().UTC())
+			updateBlockChecksum(dirBlk)
+			return nil
+		}
+		cur = next
+	}
+	return fmt.Errorf("entry %q (block %d) not found in directory %d hash chain", name, target, dir)
+}
+
+func (fs *FileSystem) freeFileBlocks(header uint32) {
+	table := header
+	visited := make(map[uint32]bool)
+	for table != 0 && !visited[table] {
+		visited[table] = true
+		blk := fs.block(table)
+		if blk == nil {
+			break
+		}
+		highSeq := int(u32(blk, 8))
+		if highSeq > tableEntries {
+			highSeq = tableEntries
+		}
+		for j := 0; j < highSeq; j++ {
+			if db := u32(blk, 24+(tableEntries-1-j)*4); db != 0 {
+				fs.setBlockFree(db)
+			}
+		}
+		nextExt := u32(blk, 504)
+		fs.setBlockFree(table)
+		table = nextExt
+	}
+}
+
+func (fs *FileSystem) removeTree(parent, header uint32, name string, isDir bool) error {
+	if isDir {
+		children, err := fs.readDir(header)
+		if err != nil {
+			return err
+		}
+		for _, ch := range children {
+			if err := fs.removeTree(header, ch.header, ch.Name, ch.IsDir); err != nil {
+				return err
+			}
+		}
+	}
+	if err := fs.unlinkEntry(parent, header, name); err != nil {
+		return err
+	}
+	if isDir {
+		fs.setBlockFree(header)
+	} else {
+		fs.freeFileBlocks(header)
+	}
+	return nil
+}
+
+// RemoveFiles removes all specified paths (files or directories) from the ADF
+// image. If any path is invalid or does not exist, it returns an error without
+// modifying the image.
+func (fs *FileSystem) RemoveFiles(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	parsed := make([][]string, 0, len(paths))
+	for _, p := range paths {
+		parts, err := cleanADFPath(p)
+		if err != nil {
+			return fmt.Errorf("invalid path %q: %w", p, err)
+		}
+		// Pre-flight check that the path exists.
+		curDir := fs.rootBlock()
+		for i := 0; i < len(parts)-1; i++ {
+			child, isDir, err := fs.findChild(curDir, parts[i])
+			if err != nil {
+				return err
+			}
+			if child == 0 || !isDir {
+				return fmt.Errorf("path %q not found", p)
+			}
+			curDir = child
+		}
+		child, _, err := fs.findChild(curDir, parts[len(parts)-1])
+		if err != nil {
+			return err
+		}
+		if child == 0 {
+			return fmt.Errorf("path %q not found", p)
+		}
+		parsed = append(parsed, parts)
+	}
+
+	// Remove each path (re-resolving in case an earlier path already removed a parent dir).
+	for _, parts := range parsed {
+		curDir := fs.rootBlock()
+		found := true
+		for i := 0; i < len(parts)-1; i++ {
+			child, isDir, err := fs.findChild(curDir, parts[i])
+			if err != nil {
+				return err
+			}
+			if child == 0 || !isDir {
+				found = false
+				break
+			}
+			curDir = child
+		}
+		if !found {
+			continue
+		}
+		name := parts[len(parts)-1]
+		child, isDir, err := fs.findChild(curDir, name)
+		if err != nil {
+			return err
+		}
+		if child == 0 {
+			continue
+		}
+		if err := fs.removeTree(curDir, child, name, isDir); err != nil {
+			return err
+		}
+	}
+
+	root := fs.block(fs.rootBlock())
+	setAmigaTimestamp(root, 472, time.Now().UTC())
+	updateBlockChecksum(root)
+	return nil
+}
+

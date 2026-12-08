@@ -253,11 +253,13 @@ func (c *CRTFile) bankData(bank, loadAddr uint16) []byte {
 	return nil
 }
 
-func buildCRT(name string, cartType uint16, exrom, game byte, chips []struct {
+type crtChipSpec struct {
 	bank     uint16
 	loadAddr uint16
 	data     []byte
-}) []byte {
+}
+
+func buildCRT(name string, cartType uint16, exrom, game byte, chips []crtChipSpec) []byte {
 	var out []byte
 	hdr := make([]byte, 64)
 	copy(hdr[0:16], "C64 CARTRIDGE   ")
@@ -286,22 +288,13 @@ func buildCRT(name string, cartType uint16, exrom, game byte, chips []struct {
 
 func (c *CRTFile) readEasyFSEntry(e EasyFSEntry) ([]byte, error) {
 	efsType := e.Flags & 0x1F
-	type chipSpec struct {
-		bank     uint16
-		loadAddr uint16
-		data     []byte
-	}
 	switch efsType {
 	case 0x10: // 8K normal CRT
 		roml := c.bankData(uint16(e.Bank), 0x8000)
 		if len(roml) < 8192 {
 			return nil, fmt.Errorf("missing 8K ROML bank %d for %q", e.Bank, e.Name)
 		}
-		return buildCRT(e.Name, 0, 0, 1, []struct {
-			bank     uint16
-			loadAddr uint16
-			data     []byte
-		}{{0, 0x8000, roml[:8192]}}), nil
+		return buildCRT(e.Name, 0, 0, 1, []crtChipSpec{{0, 0x8000, roml[:8192]}}), nil
 	case 0x11: // 16K normal CRT
 		roml := c.bankData(uint16(e.Bank), 0x8000)
 		romh := c.bankData(uint16(e.Bank), 0xA000)
@@ -309,28 +302,16 @@ func (c *CRTFile) readEasyFSEntry(e EasyFSEntry) ([]byte, error) {
 			return nil, fmt.Errorf("missing 16K ROM bank %d for %q", e.Bank, e.Name)
 		}
 		rom := append(append([]byte(nil), roml[:8192]...), romh[:8192]...)
-		return buildCRT(e.Name, 0, 0, 0, []struct {
-			bank     uint16
-			loadAddr uint16
-			data     []byte
-		}{{0, 0x8000, rom}}), nil
+		return buildCRT(e.Name, 0, 0, 0, []crtChipSpec{{0, 0x8000, rom}}), nil
 	case 0x12: // 8K Ultimax CRT
 		romh := c.bankData(uint16(e.Bank), 0xA000)
 		if len(romh) < 8192 {
 			return nil, fmt.Errorf("missing 8K Ultimax ROMH bank %d for %q", e.Bank, e.Name)
 		}
-		return buildCRT(e.Name, 0, 1, 0, []struct {
-			bank     uint16
-			loadAddr uint16
-			data     []byte
-		}{{0, 0xE000, romh[:8192]}}), nil
+		return buildCRT(e.Name, 0, 1, 0, []crtChipSpec{{0, 0xE000, romh[:8192]}}), nil
 	case 0x13: // Ocean / multi-bank 8K CRT
 		nBanks := int(e.Size / 8192)
-		var chips []struct {
-			bank     uint16
-			loadAddr uint16
-			data     []byte
-		}
+		var chips []crtChipSpec
 		for i := 0; i < nBanks; i++ {
 			b := uint16(e.Bank) + uint16(i/2)
 			load := uint16(0x8000)
@@ -341,11 +322,7 @@ func (c *CRTFile) readEasyFSEntry(e EasyFSEntry) ([]byte, error) {
 			if len(d) < 8192 {
 				return nil, fmt.Errorf("missing Ocean bank %d ($%04X) for %q", b, load, e.Name)
 			}
-			chips = append(chips, struct {
-				bank     uint16
-				loadAddr uint16
-				data     []byte
-			}{uint16(i), 0x8000, d[:8192]})
+			chips = append(chips, crtChipSpec{uint16(i), 0x8000, d[:8192]})
 		}
 		return buildCRT(e.Name, 5, 0, 0, chips), nil
 	default:

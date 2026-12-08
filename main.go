@@ -756,6 +756,23 @@ func runCreate(diskPath string, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func openADF(diskPath string) (*adf.FileSystem, error) {
+	f, err := openHostFile(diskPath)
+	if err != nil {
+		return nil, fmt.Errorf("opening disk image %q: %w", diskPath, err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("getting file info for %q: %w", diskPath, err)
+	}
+	fs, err := adf.Open(f, fi.Size())
+	if err != nil {
+		return nil, fmt.Errorf("reading disk image %q: %w", diskPath, err)
+	}
+	return fs, nil
+}
+
 func runAdd(diskPath string, args []string, stdout, stderr io.Writer) int {
 	addFlags := flag.NewFlagSet("add", flag.ContinueOnError)
 	addFlags.SetOutput(stderr)
@@ -775,21 +792,9 @@ func runAdd(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	f, err := openHostFile(diskPath)
+	fs, err := openADF(diskPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
-		return 1
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		f.Close()
-		fmt.Fprintf(stderr, "Error getting file info for %q: %v\n", diskPath, err)
-		return 1
-	}
-	fs, err := adf.Open(f, fi.Size())
-	f.Close()
-	if err != nil {
-		fmt.Fprintf(stderr, "Error reading disk image %q: %v\n", diskPath, err)
+		fmt.Fprintf(stderr, "Error %v\n", err)
 		return 1
 	}
 
@@ -830,21 +835,9 @@ func runRm(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	f, err := openHostFile(diskPath)
+	fs, err := openADF(diskPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
-		return 1
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		f.Close()
-		fmt.Fprintf(stderr, "Error getting file info for %q: %v\n", diskPath, err)
-		return 1
-	}
-	fs, err := adf.Open(f, fi.Size())
-	f.Close()
-	if err != nil {
-		fmt.Fprintf(stderr, "Error reading disk image %q: %v\n", diskPath, err)
+		fmt.Fprintf(stderr, "Error %v\n", err)
 		return 1
 	}
 
@@ -883,21 +876,9 @@ func runMv(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	f, err := openHostFile(diskPath)
+	fs, err := openADF(diskPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "Error opening disk image %q: %v\n", diskPath, err)
-		return 1
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		f.Close()
-		fmt.Fprintf(stderr, "Error getting file info for %q: %v\n", diskPath, err)
-		return 1
-	}
-	fs, err := adf.Open(f, fi.Size())
-	f.Close()
-	if err != nil {
-		fmt.Fprintf(stderr, "Error reading disk image %q: %v\n", diskPath, err)
+		fmt.Fprintf(stderr, "Error %v\n", err)
 		return 1
 	}
 

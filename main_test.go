@@ -945,6 +945,75 @@ func TestRunCreateAndAddADF(t *testing.T) {
 	}
 }
 
+func TestRunCreateAndAddMultiFormat(t *testing.T) {
+	tmp := t.TempDir()
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWD)
+
+	if err := os.WriteFile("hello.txt", []byte("hello world\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll("sub", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("sub/note.txt", []byte("nested note\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	prgData := []byte{0x01, 0x08, 0x0B, 0x08, 0x0A, 0x00, 0x99, 0x22, 0x48, 0x49, 0x22, 0x00, 0x00, 0x00}
+	if err := os.WriteFile("prog.prg", prgData, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		img       string
+		initFiles []string
+		addFiles  []string
+		catTarget string
+		wantBody  []byte
+	}{
+		{"test.lha", []string{"hello.txt"}, []string{"sub/note.txt"}, "sub/note.txt", []byte("nested note\n")},
+		{"test.d64", []string{"prog.prg"}, []string{"hello.txt"}, "PROG.PRG", prgData},
+		{"test.t64", []string{"prog.prg"}, []string{"hello.txt"}, "PROG.PRG", prgData},
+		{"test.img", []string{"hello.txt"}, []string{"sub/note.txt"}, "sub/note.txt", []byte("nested note\n")},
+		{"test.dsk", []string{"hello.txt"}, []string{"prog.prg"}, "HELLO.TXT", append([]byte{0x00, 0x08, 0x0C, 0x00}, []byte("hello world\n")...)},
+		{"test.atr", []string{"hello.txt"}, []string{"prog.prg"}, "HELLO.TXT", []byte("hello world\n")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.img, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := run(append([]string{tt.img, "create"}, tt.initFiles...), &stdout, &stderr); code != 0 {
+				t.Fatalf("create %s = %d (stderr: %s)", tt.img, code, stderr.String())
+			}
+			stdout.Reset()
+			stderr.Reset()
+			if code := run(append([]string{tt.img, "add"}, tt.addFiles...), &stdout, &stderr); code != 0 {
+				t.Fatalf("add %s = %d (stderr: %s)", tt.img, code, stderr.String())
+			}
+			stdout.Reset()
+			stderr.Reset()
+			if code := run([]string{tt.img}, &stdout, &stderr); code != 0 {
+				t.Fatalf("ls %s = %d (stderr: %s)", tt.img, code, stderr.String())
+			}
+			stdout.Reset()
+			stderr.Reset()
+			if code := run([]string{tt.img, "cat", tt.catTarget}, &stdout, &stderr); code != 0 {
+				t.Fatalf("cat %s %s = %d (stderr: %s)", tt.img, tt.catTarget, code, stderr.String())
+			}
+			if !bytes.Equal(stdout.Bytes(), tt.wantBody) {
+				t.Errorf("cat %s %s = %x, want %x", tt.img, tt.catTarget, stdout.Bytes(), tt.wantBody)
+			}
+		})
+	}
+}
+
+
 
 
 

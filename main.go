@@ -12,7 +12,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/adf"
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/apple2"
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/atari"
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/c64"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/disk"
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/ibm"
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/lha"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/terminal"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/util"
 )
@@ -730,26 +735,88 @@ func runCreate(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if strings.ToLower(filepath.Ext(diskPath)) != ".adf" {
-		fmt.Fprintf(stderr, "Error creating %q: create is currently only supported for .adf images\n", diskPath)
-		return 1
-	}
-
 	files, err := collectHostFiles(createFlags.Args())
 	if err != nil {
 		fmt.Fprintf(stderr, "Error reading input files: %v\n", err)
 		return 1
 	}
 
+	ext := strings.ToLower(filepath.Ext(diskPath))
 	base := filepath.Base(diskPath)
 	volName := strings.TrimSuffix(base, filepath.Ext(base))
-	fs := adf.Create(volName, false)
-	if err := fs.AddFiles(files); err != nil {
-		fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+
+	var out []byte
+	switch ext {
+	case ".adf":
+		fs := adf.Create(volName, false)
+		if err := fs.AddFiles(files); err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+		out = fs.Bytes()
+	case ".lha", ".lzh":
+		arc := lha.Create()
+		lf := make([]lha.FileToAdd, len(files))
+		for i, f := range files {
+			lf[i] = lha.FileToAdd{Path: f.Path, Data: f.Data, ModTime: f.ModTime}
+		}
+		if err := arc.AddFiles(lf); err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+		out = arc.Bytes()
+	case ".d64":
+		cf := make([]c64.FileToAdd, len(files))
+		for i, f := range files {
+			cf[i] = c64.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out, err = c64.AddFilesD64(c64.CreateD64(volName, "01"), cf)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	case ".t64":
+		cf := make([]c64.FileToAdd, len(files))
+		for i, f := range files {
+			cf[i] = c64.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out = c64.CreateT64(volName, cf)
+	case ".img", ".ima", ".vfd":
+		imf := make([]ibm.FileToAdd, len(files))
+		for i, f := range files {
+			imf[i] = ibm.FileToAdd{Path: f.Path, Data: f.Data, ModTime: f.ModTime}
+		}
+		out, err = ibm.AddFilesFAT12(ibm.CreateFAT12(volName), imf)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	case ".dsk", ".do":
+		af := make([]apple2.FileToAdd, len(files))
+		for i, f := range files {
+			af[i] = apple2.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out, err = apple2.AddFilesDOS33(apple2.CreateDOS33(254), af)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	case ".atr":
+		atf := make([]atari.FileToAdd, len(files))
+		for i, f := range files {
+			atf[i] = atari.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out, err = atari.AddFilesATR(atari.CreateATR(), atf)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	default:
+		fmt.Fprintf(stderr, "Error creating %q: create is not supported for %s images\n", diskPath, ext)
 		return 1
 	}
 
-	if err := os.WriteFile(diskPath, fs.Bytes(), 0644); err != nil {
+	if err := os.WriteFile(diskPath, out, 0644); err != nil {
 		fmt.Fprintf(stderr, "Error writing %q: %v\n", diskPath, err)
 		return 1
 	}
@@ -787,29 +854,127 @@ func runAdd(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if strings.ToLower(filepath.Ext(diskPath)) != ".adf" {
-		fmt.Fprintf(stderr, "Error modifying %q: add is currently only supported for .adf images\n", diskPath)
-		return 1
-	}
-
-	fs, err := openADF(diskPath)
-	if err != nil {
-		fmt.Fprintf(stderr, "Error %v\n", err)
-		return 1
-	}
-
 	files, err := collectHostFiles(addFlags.Args())
 	if err != nil {
 		fmt.Fprintf(stderr, "Error reading input files: %v\n", err)
 		return 1
 	}
 
-	if err := fs.AddFiles(files); err != nil {
-		fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+	ext := strings.ToLower(filepath.Ext(diskPath))
+	var out []byte
+	switch ext {
+	case ".adf":
+		fs, err := openADF(diskPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error %v\n", err)
+			return 1
+		}
+		if err := fs.AddFiles(files); err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+		out = fs.Bytes()
+	case ".lha", ".lzh":
+		raw, err := os.ReadFile(diskPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error opening %q: %v\n", diskPath, err)
+			return 1
+		}
+		arc, err := lha.Open(bytes.NewReader(raw), int64(len(raw)))
+		if err != nil {
+			fmt.Fprintf(stderr, "Error reading %q: %v\n", diskPath, err)
+			return 1
+		}
+		lf := make([]lha.FileToAdd, len(files))
+		for i, f := range files {
+			lf[i] = lha.FileToAdd{Path: f.Path, Data: f.Data, ModTime: f.ModTime}
+		}
+		if err := arc.AddFiles(lf); err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+		out = arc.Bytes()
+	case ".d64":
+		raw, err := os.ReadFile(diskPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error opening %q: %v\n", diskPath, err)
+			return 1
+		}
+		cf := make([]c64.FileToAdd, len(files))
+		for i, f := range files {
+			cf[i] = c64.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out, err = c64.AddFilesD64(raw, cf)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	case ".t64":
+		raw, err := os.ReadFile(diskPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error opening %q: %v\n", diskPath, err)
+			return 1
+		}
+		cf := make([]c64.FileToAdd, len(files))
+		for i, f := range files {
+			cf[i] = c64.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out, err = c64.AddFilesT64(raw, cf)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	case ".img", ".ima", ".vfd":
+		raw, err := os.ReadFile(diskPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error opening %q: %v\n", diskPath, err)
+			return 1
+		}
+		imf := make([]ibm.FileToAdd, len(files))
+		for i, f := range files {
+			imf[i] = ibm.FileToAdd{Path: f.Path, Data: f.Data, ModTime: f.ModTime}
+		}
+		out, err = ibm.AddFilesFAT12(raw, imf)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	case ".dsk", ".do":
+		raw, err := os.ReadFile(diskPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error opening %q: %v\n", diskPath, err)
+			return 1
+		}
+		af := make([]apple2.FileToAdd, len(files))
+		for i, f := range files {
+			af[i] = apple2.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out, err = apple2.AddFilesDOS33(raw, af)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	case ".atr":
+		raw, err := os.ReadFile(diskPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error opening %q: %v\n", diskPath, err)
+			return 1
+		}
+		atf := make([]atari.FileToAdd, len(files))
+		for i, f := range files {
+			atf[i] = atari.FileToAdd{Name: f.Path, Data: f.Data}
+		}
+		out, err = atari.AddFilesATR(raw, atf)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error adding files to %q: %v\n", diskPath, err)
+			return 1
+		}
+	default:
+		fmt.Fprintf(stderr, "Error modifying %q: add is not supported for %s images\n", diskPath, ext)
 		return 1
 	}
 
-	if err := os.WriteFile(diskPath, fs.Bytes(), 0644); err != nil {
+	if err := os.WriteFile(diskPath, out, 0644); err != nil {
 		fmt.Fprintf(stderr, "Error writing %q: %v\n", diskPath, err)
 		return 1
 	}

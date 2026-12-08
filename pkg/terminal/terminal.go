@@ -43,12 +43,20 @@ type Info struct {
 	IsFile       bool // writer is an *os.File
 	IsCharDevice bool // file is a character device (typical on Unix ttys)
 	IsConsole    bool // Windows console handle
+	IsMSYSPTY    bool // Windows: MSYS2/Cygwin/mintty PTY pipe
 	VTEnabled    bool // Windows: VT processing enabled (possibly by us)
 	VTEnabledNow bool // Windows: we had to enable VT processing ourselves
 	Env          [][2]string
 	Emulator     string // best guess at the terminal emulator
 	ANSI         bool   // verdict: ANSI escape sequences are safe to emit
 	Reason       string // why ANSI verdict was reached
+}
+
+func isCygwinPTYName(name string) bool {
+	lower := strings.ToLower(name)
+	isMsysOrCygwin := strings.Contains(lower, "msys-") || strings.Contains(lower, "cygwin-")
+	return isMsysOrCygwin && strings.Contains(lower, "-pty") &&
+		(strings.Contains(lower, "-to-master") || strings.Contains(lower, "-from-master"))
 }
 
 var envVars = []string{
@@ -78,6 +86,7 @@ func Detect(w io.Writer) *Info {
 			info.IsCharDevice = fi.Mode()&os.ModeCharDevice != 0
 		}
 		info.IsConsole, info.VTEnabled, info.VTEnabledNow = consoleVT(f)
+		info.IsMSYSPTY = isCygwinPTY(f)
 	}
 
 	term := os.Getenv("TERM")
@@ -108,7 +117,7 @@ func Detect(w io.Writer) *Info {
 		info.Reason = "Windows console without VT processing"
 	case info.IsCharDevice && termLooksOK:
 		info.ANSI, info.Reason = true, "tty with TERM="+term
-	case os.Getenv("MSYSTEM") != "" && termLooksOK:
+	case info.IsMSYSPTY && termLooksOK:
 		info.ANSI, info.Reason = true, "MSYS/mintty pty with TERM="+term
 	case term == "dumb":
 		info.Reason = "TERM=dumb"

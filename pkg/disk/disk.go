@@ -16,6 +16,7 @@ import (
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/ibm"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/imd"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/ipf"
+	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/lha"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/trs80"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/util"
 	"github.com/fredsa/retro-disk-tool/cmd/rdt/pkg/zx81"
@@ -110,6 +111,12 @@ func Open(filename string, r io.ReaderAt, size int64) (Reader, error) {
 			return nil, err
 		}
 		return &ipfAdapter{img: img}, nil
+	case ".lha", ".lzh":
+		arc, err := lha.Open(r, size)
+		if err != nil {
+			return nil, err
+		}
+		return &lhaAdapter{arc: arc}, nil
 	case ".prg":
 		p, err := c64.OpenPRG(filename, r, size)
 		if err != nil {
@@ -872,4 +879,47 @@ func (a *ipfAdapter) ReadFile(path string) ([]byte, error) {
 func (a *ipfAdapter) Dump(w io.Writer) error {
 	return a.img.Dump(w)
 }
+
+type lhaAdapter struct {
+	arc *lha.Archive
+}
+
+func (a *lhaAdapter) Format() *util.FormatInfo { return a.arc.Format() }
+func (a *lhaAdapter) Header() *DiskHeader      { return nil }
+func (a *lhaAdapter) List() ([]Entry, error)   { return a.ListDir("") }
+
+func (a *lhaAdapter) ListDir(path string) ([]Entry, error) {
+	entries, err := a.arc.ListDir(path)
+	if err != nil {
+		return nil, err
+	}
+	res := make([]Entry, len(entries))
+	for i, e := range entries {
+		var mt *time.Time
+		if !e.ModTime.IsZero() {
+			t := e.ModTime
+			mt = &t
+		}
+		res[i] = Entry{
+			Name:    e.Path,
+			IsDir:   e.IsDir,
+			Size:    e.OrigSize,
+			ModTime: mt,
+		}
+	}
+	return res, nil
+}
+
+func (a *lhaAdapter) Usage() (*Usage, error) {
+	return &Usage{HasUsage: false}, nil
+}
+
+func (a *lhaAdapter) ReadFile(path string) ([]byte, error) {
+	return a.arc.ReadFile(path)
+}
+
+func (a *lhaAdapter) Dump(w io.Writer) error {
+	return a.arc.Dump(w)
+}
+
 

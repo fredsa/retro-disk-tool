@@ -980,9 +980,17 @@ func TestRunCreateAndAddMultiFormat(t *testing.T) {
 		{"test.lha", []string{"hello.txt"}, []string{"sub/note.txt"}, "sub/note.txt", []byte("nested note\n")},
 		{"test.d64", []string{"prog.prg"}, []string{"hello.txt"}, "PROG.PRG", prgData},
 		{"test.t64", []string{"prog.prg"}, []string{"hello.txt"}, "PROG.PRG", prgData},
-		{"test.img", []string{"hello.txt"}, []string{"sub/note.txt"}, "sub/note.txt", []byte("nested note\n")},
-		{"test.dsk", []string{"hello.txt"}, []string{"prog.prg"}, "HELLO.TXT", append([]byte{0x00, 0x08, 0x0C, 0x00}, []byte("hello world\n")...)},
+		{"test.img", []string{"ibm", "hello.txt"}, []string{"sub/note.txt"}, "sub/note.txt", []byte("nested note\n")},
+		{"test.dsk", []string{"dos33", "hello.txt"}, []string{"prog.prg"}, "HELLO.TXT", append([]byte{0x00, 0x08, 0x0C, 0x00}, []byte("hello world\n")...)},
 		{"test.atr", []string{"hello.txt"}, []string{"prog.prg"}, "HELLO.TXT", []byte("hello world\n")},
+	}
+
+	// Ambiguous extensions must error when format disambiguator is omitted.
+	for _, amb := range []string{"ambig.img", "ambig.ima", "ambig.vfd", "ambig.dsk"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{amb, "create", "hello.txt"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "ambiguous extension") {
+			t.Errorf("create %s without format = %d, stderr %q; want ambiguous extension error", amb, code, stderr.String())
+		}
 	}
 
 	for _, tt := range tests {

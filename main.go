@@ -36,7 +36,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  rdt <file> dump")
 	fmt.Fprintln(w, "  rdt <file> boot [-d]")
 	fmt.Fprintln(w, "  rdt <file> cat <path>")
-	fmt.Fprintln(w, "  rdt <file> create [<path> ...]")
+	fmt.Fprintln(w, "  rdt <file> create [<format>] [<path> ...]")
 	fmt.Fprintln(w, "  rdt <file> add <path> [<path> ...]")
 	fmt.Fprintln(w, "  rdt <file> rm <path> [<path> ...]")
 	fmt.Fprintln(w, "  rdt <file> mv <src> <dst>")
@@ -44,7 +44,7 @@ func printHelp(w io.Writer) {
 
 func printCreateHelp(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  rdt <file> create [<path> ...]")
+	fmt.Fprintln(w, "  rdt <file> create [<format>] [<path> ...]")
 }
 
 func printAddHelp(w io.Writer) {
@@ -735,13 +735,36 @@ func runCreate(diskPath string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	files, err := collectHostFiles(createFlags.Args())
+	ext := strings.ToLower(filepath.Ext(diskPath))
+	posArgs := createFlags.Args()
+
+	// Disambiguate extensions shared across multiple platforms/filesystems.
+	format := ""
+	switch ext {
+	case ".img", ".ima", ".vfd":
+		if len(posArgs) == 0 || strings.ToLower(posArgs[0]) != "ibm" {
+			fmt.Fprintf(stderr, "Error creating %q: ambiguous extension %q; specify format first (e.g. rdt %s create ibm [<path> ...]; supported: ibm)\n",
+				diskPath, ext, filepath.Base(diskPath))
+			return 1
+		}
+		format = "ibm"
+		posArgs = posArgs[1:]
+	case ".dsk":
+		if len(posArgs) == 0 || (strings.ToLower(posArgs[0]) != "dos33" && strings.ToLower(posArgs[0]) != "apple2") {
+			fmt.Fprintf(stderr, "Error creating %q: ambiguous extension %q; specify format first (e.g. rdt %s create dos33 [<path> ...]; supported: dos33, apple2)\n",
+				diskPath, ext, filepath.Base(diskPath))
+			return 1
+		}
+		format = "dos33"
+		posArgs = posArgs[1:]
+	}
+
+	files, err := collectHostFiles(posArgs)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error reading input files: %v\n", err)
 		return 1
 	}
 
-	ext := strings.ToLower(filepath.Ext(diskPath))
 	base := filepath.Base(diskPath)
 	volName := strings.TrimSuffix(base, filepath.Ext(base))
 
@@ -782,6 +805,7 @@ func runCreate(diskPath string, args []string, stdout, stderr io.Writer) int {
 		}
 		out = c64.CreateT64(volName, cf)
 	case ".img", ".ima", ".vfd":
+		_ = format
 		imf := make([]ibm.FileToAdd, len(files))
 		for i, f := range files {
 			imf[i] = ibm.FileToAdd{Path: f.Path, Data: f.Data, ModTime: f.ModTime}
@@ -792,6 +816,7 @@ func runCreate(diskPath string, args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	case ".dsk", ".do":
+		_ = format
 		af := make([]apple2.FileToAdd, len(files))
 		for i, f := range files {
 			af[i] = apple2.FileToAdd{Name: f.Path, Data: f.Data}
